@@ -17,6 +17,8 @@ x-php: &php
 x-background: &background
   <<: *php
   user: www-data
+  init: true
+  stop_signal: SIGTERM
   depends_on:
     app:
       condition: service_healthy
