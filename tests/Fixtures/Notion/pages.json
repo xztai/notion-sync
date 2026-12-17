@@ -1,0 +1,29 @@
+[
+  {
+    "object": "page",
+    "id": "7ebfdef7-8cb9-4097-9173-240009524992",
+    "last_edited_time": "2026-10-28T07:15:12.123Z",
+    "properties": {
+      "Название": {"type": "title", "title": [{"plain_text": "Подготовка "}, {"plain_text": "аудитории"}]},
+      "Published": {"type": "checkbox", "checkbox": true}
+    }
+  },
+  {
+    "object": "page",
+    "id": "58d04655-f955-4bf8-ac87-7b6f093d3b53",
+    "last_edited_time": "2026-10-28T07:15:12.123Z",
+    "properties": {
+      "Название": {"type": "title", "title": [{"plain_text": "График консультаций"}]},
+      "Published": {"type": "checkbox", "checkbox": true}
+    }
+  },
+  {
+    "object": "page",
+    "id": "d595af68-b2e1-4fe9-9710-d9e5e52dc5c8",
+    "last_edited_time": "2026-10-28T08:00:00.000Z",
+    "properties": {
+      "Название": {"type": "title", "title": [{"plain_text": "Черновик расписания"}]},
+      "Published": {"type": "checkbox", "checkbox": false}
+    }
+  }
+]
