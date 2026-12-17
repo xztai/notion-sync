@@ -3,6 +3,7 @@
 namespace App\Services\Notion;
 
 use Generator;
+use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use InvalidArgumentException;
@@ -10,6 +11,8 @@ use InvalidArgumentException;
 final class NotionClient
 {
     private const API = 'https://api.notion.com/v1';
+
+    public function __construct(private readonly NotionRateLimiter $limiter) {}
 
     /**
      * Read active pages including drafts so a cleared checkbox can unpublish an article.
@@ -20,7 +23,7 @@ final class NotionClient
     {
         $source = config('services.notion.data_source_id');
 
-        if (blank($source)) {
+        if (! is_string($source) || blank($source)) {
             throw new NotionException('not_configured');
         }
 
@@ -91,23 +94,36 @@ final class NotionClient
     {
         $token = config('services.notion.token');
 
-        if (blank($token)) {
+        if (! is_string($token) || blank($token)) {
             throw new NotionException('not_configured');
         }
 
+        return $this->limiter->run(fn () => $this->send($method, $path, $parameters));
+    }
+
+    /** @return array<string, mixed> */
+    private function send(string $method, string $path, array $parameters): array
+    {
         try {
             $response = Http::asJson()->acceptJson()
-                ->withToken($token)
+                ->withToken(config('services.notion.token'))
                 ->withHeader('Notion-Version', config('services.notion.version'))
                 ->withOptions(['proxy' => (string) config('services.notion.proxy')])
                 ->withoutRedirecting()->connectTimeout(3)->timeout(10)
                 ->send($method, self::API.$path, [$method === 'POST' ? 'json' : 'query' => $parameters]);
-        } catch (ConnectionException) {
+        } catch (ConnectionException|GuzzleException) {
             throw new NotionException('connection_failed', retryable: true);
         }
 
-        if ($response->unauthorized() || $response->forbidden()) {
+        if ($response->unauthorized() || $response->forbidden()
+            || ($response->status() === 429 && $response->json('additional_data.rate_limit_reason') === 'public_api_request_blocked')) {
             throw new NotionException('access_denied');
+        }
+
+        if (in_array($response->status(), [429, 529], true)) {
+            $seconds = $response->header('Retry-After') ?: $response->json('additional_data.retry_after', 10);
+
+            throw NotionException::throttled((int) $seconds);
         }
 
         if (! $response->ok()) {
