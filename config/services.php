@@ -14,6 +14,13 @@ return [
     |
     */
 
+    'notion' => [
+        'token' => env('NOTION_TOKEN'),
+        'data_source_id' => env('NOTION_DATA_SOURCE_ID'),
+        'version' => env('NOTION_VERSION', '2026-12-01'),
+        'proxy' => env('NOTION_PROXY'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],
