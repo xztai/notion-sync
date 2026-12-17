@@ -1,0 +1,5 @@
+{$CADDY_ADDRESS} {
+	encode zstd gzip
+	header X-Content-Type-Options nosniff
+	reverse_proxy app:80
+}

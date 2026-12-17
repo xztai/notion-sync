@@ -1,0 +1,147 @@
+@font-face {
+    font-family: "Golos Text";
+    font-style: normal;
+    font-weight: 400 900;
+    font-display: swap;
+    src: url("fonts/golos-text-cyrillic-wght-normal.woff2") format("woff2");
+    unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+@font-face {
+    font-family: "Golos Text";
+    font-style: normal;
+    font-weight: 400 900;
+    font-display: swap;
+    src: url("fonts/golos-text-latin-wght-normal.woff2") format("woff2");
+    unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215;
+}
+
+:root {
+    --bs-body-font-family: "Golos Text", system-ui, sans-serif;
+    --bs-body-color: #1c253e;
+    --bs-body-line-height: 1.65;
+    --accent: #2848c4;
+    --muted: #596680;
+    --rule: #dce1ed;
+    --measure: 52rem;
+}
+
+::selection {
+    background: #dbe3ff;
+    color: var(--bs-body-color);
+}
+
+a {
+    color: var(--accent);
+    text-underline-offset: .2em;
+}
+
+a:focus-visible {
+    outline: .1875rem solid var(--accent);
+    outline-offset: .25rem;
+}
+
+.container {
+    max-width: var(--measure);
+    padding-inline: 1.25rem;
+}
+
+.masthead {
+    border-bottom: 1px solid var(--rule);
+}
+
+.masthead .container {
+    min-height: 4.75rem;
+    max-width: 68rem;
+}
+
+.brand {
+    color: var(--bs-body-color);
+    font-size: 1.25rem;
+    font-weight: 680;
+    letter-spacing: -.025em;
+    text-decoration: none;
+}
+
+main {
+    padding-block: 4rem 6rem;
+    overflow-wrap: anywhere;
+}
+
+h1, h2 {
+    text-wrap: balance;
+    line-height: 1.2;
+}
+
+h1 {
+    margin-bottom: 2rem;
+    font-weight: 680;
+    font-size: 2.75rem;
+    letter-spacing: -.035em;
+}
+
+h2 {
+    margin-bottom: .625rem;
+    font-size: 1.5rem;
+    letter-spacing: -.02em;
+    font-weight: 620;
+}
+
+.count, .source, .pages {
+    color: var(--muted);
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.count strong {
+    font-weight: 650;
+    color: var(--bs-body-color);
+}
+
+.catalogue {
+    border-top: 1px solid var(--rule);
+}
+
+.catalogue li {
+    padding-block: 1.75rem;
+    border-bottom: 1px solid var(--rule);
+}
+
+.catalogue p {
+    max-width: 68ch;
+    margin-bottom: .875rem;
+    color: #424e68;
+}
+
+.pages a, .pages span {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+}
+
+@media (max-width: 575.98px) {
+    .masthead .container {
+        min-height: 4rem;
+    }
+
+    .brand {
+        font-size: 1.0625rem;
+    }
+
+    main {
+        padding-block: 2.5rem 4rem;
+    }
+
+    h1 {
+        font-size: 2rem;
+        margin-bottom: 1.5rem;
+    }
+
+    h2 {
+        font-size: 1.25rem;
+    }
+
+    .catalogue li {
+        padding-block: 1.375rem;
+    }
+}
