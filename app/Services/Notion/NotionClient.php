@@ -64,6 +64,18 @@ final class NotionClient
         }
     }
 
+    /** Fetch a fresh file URL for the original block only. */
+    public function block(string $id): array
+    {
+        $block = $this->request('GET', '/blocks/'.rawurlencode($id), []);
+
+        if (($block['object'] ?? null) !== 'block' || ($block['id'] ?? null) !== $id || ($block['in_trash'] ?? false)) {
+            throw new NotionException('invalid_block_schema');
+        }
+
+        return $block;
+    }
+
     /** @return Generator<int, array<string, mixed>> */
     private function paginate(string $method, string $path, array $parameters): Generator
     {
