@@ -40,7 +40,7 @@
                             </a>
                         </h2>
                         @if ($article->excerpt !== '')
-                            <p>{{ Str::of($article->excerpt)->replaceMatches('/(?<![.!?…])\n/u', '. ')->squish()->limit(170, '…', preserveWords: true) }}</p>
+                            <x-excerpt :text="$article->excerpt" :searching="$query !== ''" />
                         @endif
                         <x-source :source="$article->source" />
                     </article>

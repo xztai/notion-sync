@@ -52,6 +52,19 @@ class ArticleApiTest extends TestCase
             ->assertJsonPath('data.blocks.0.text', 'Найдите парус.');
     }
 
+    public function test_a_multiline_preview_keeps_the_intro_or_extends_a_short_heading(): void
+    {
+        $intro = 'Проверьте проектор и подготовьте материалы перед началом занятия.';
+        $this->publish('Аудитория', $intro."\nНастройка экрана");
+        $this->publish('Инвентарь', "Оборудование\nПодключите ноутбук.");
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee($intro)
+            ->assertDontSee('Настройка экрана')
+            ->assertSee('Оборудование. Подключите ноутбук.');
+    }
+
     public function test_hidden_documents_are_indistinguishable_from_missing_ones(): void
     {
         $article = $this->publish('Расписание', 'Фиолетовый');
