@@ -305,3 +305,71 @@ h2 {
         font-size: 1rem;
     }
 }
+
+.health {
+    margin: 1.5rem 0 2.5rem;
+    border-top: 1px solid var(--rule);
+    font-variant-numeric: tabular-nums;
+}
+
+.health > div {
+    display: grid;
+    grid-template-columns: 30% 1fr;
+    gap: 1rem;
+    padding-block: 1.125rem;
+    border-bottom: 1px solid var(--rule);
+}
+
+.health dt {
+    font-weight: 600;
+}
+
+.health dd {
+    margin-bottom: 0;
+}
+
+.health time, .metrics {
+    display: block;
+    margin-top: .25rem;
+    font-size: .9375rem;
+    color: var(--muted);
+}
+
+.signal {
+    display: flex;
+    align-items: baseline;
+    gap: .625rem;
+    font-weight: 530;
+}
+
+.signal::before {
+    content: "";
+    flex: none;
+    width: .625rem;
+    height: .625rem;
+    border-radius: 50%;
+    background: var(--muted);
+}
+
+.signal-ok::before {
+    background: #11835c;
+}
+
+.signal-error {
+    color: #b2263d;
+}
+
+.signal-error::before {
+    background: currentColor;
+}
+
+@media (max-width: 575.98px) {
+    .health > div {
+        grid-template-columns: 1fr;
+        gap: .375rem;
+    }
+
+    .health time, .metrics {
+        font-size: .875rem;
+    }
+}

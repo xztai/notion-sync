@@ -18,6 +18,7 @@
                 {{ config('app.name') }}
             </a>
             <nav class="d-flex align-items-center gap-3" aria-label="Разделы">
+                <a class="py-2" href="{{ route('status') }}" @if(request()->routeIs('status')) aria-current="page" @endif>Статус</a>
                 <a class="py-2" href="{{ route('api.articles.index') }}">API</a>
             </nav>
         </div>
