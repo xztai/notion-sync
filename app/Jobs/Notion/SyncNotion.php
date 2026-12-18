@@ -38,22 +38,19 @@ final class SyncNotion implements ShouldBeUnique, ShouldQueue
     /** Defer rate limits without multiplying queue and HTTP attempts. */
     public function handle(NotionImporter $importer): void
     {
+        $attempt = $this->attempts();
+
         try {
-            $importer->run($this->full);
+            $importer->run($this->full, $attempt);
         } catch (NotionException $error) {
-            if (! $error->retryable) {
-                $this->fail($error);
+            if (! $error->retryable || $attempt >= $this->tries) {
+                // Keep the HTTP call stack and its arguments out of failed_jobs.
+                $this->fail(new NotionException($error->getMessage()));
 
                 return;
             }
 
-            if ($error->retryAfter !== null && $this->attempts() < $this->tries) {
-                $this->release($error->retryAfter);
-
-                return;
-            }
-
-            throw $error;
+            $this->release($error->retryAfter ?? $this->backoff[$attempt - 1]);
         }
     }
 }

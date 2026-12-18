@@ -6,6 +6,7 @@ use App\Models\Article;
 use App\Models\SyncRun;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Throwable;
 
 final readonly class NotionImporter
@@ -17,7 +18,7 @@ final readonly class NotionImporter
     ) {}
 
     /** Advance to the start of the scan so edits made while it ran are still visible. */
-    public function run(bool $full = false): void
+    public function run(bool $full = false, int $attempt = 1): void
     {
         $startedAt = CarbonImmutable::now('UTC');
         $checkpoint = DB::table('sync_states')->where('source', 'notion')->value('checkpoint_at');
@@ -56,6 +57,19 @@ final readonly class NotionImporter
             $run->finish($error->getMessage());
 
             throw $error;
+        } finally {
+            Log::log($run->status === 'success' ? 'info' : 'warning', 'Notion import', [
+                'run_id' => $run->id,
+                'source' => $run->source,
+                'mode' => $run->mode,
+                'status' => $run->status,
+                'attempt' => $attempt,
+                'error_code' => $run->error_code,
+                'seen' => $run->seen,
+                'updated' => $run->updated,
+                'skipped' => $run->skipped,
+                'hidden' => $run->hidden,
+            ]);
         }
     }
 
