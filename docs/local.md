@@ -18,7 +18,7 @@
    docker compose config -q
    docker compose build app
    if grep -qx 'APP_KEY=' .env; then
-       docker compose run --rm --no-deps -v "$PWD/.env:/var/www/html/.env" app php artisan key:generate
+       docker compose run --rm --interactive=false -T --no-deps -v "$PWD/.env:/var/www/html/.env" app php artisan key:generate
    fi
    ```
 
@@ -26,7 +26,7 @@
 
    ```bash
    docker compose up -d --wait db
-   docker compose run --rm app php artisan migrate
+   docker compose run --rm --interactive=false -T app php artisan migrate
    docker compose up -d --wait app worker scheduler caddy
    docker compose ps
    curl -fsS -o /dev/null -w '%{http_code}\n' http://localhost:8088/up
@@ -58,11 +58,11 @@ docker compose exec db createdb -U knowledge knowledge_test
 Запускайте проверки в образе, собранном с `APP_ENV=local`. В нём есть тестовые зависимости. Подключите шаблон только для чтения и очистите переменные интеграций в тестовом контейнере. Параметры БД по умолчанию берутся из окружения Compose.
 
 ```bash
-docker compose run --rm -e APP_ENV=testing -e DB_DATABASE=knowledge_test \
+docker compose run --rm --interactive=false -T -e APP_ENV=testing -e DB_DATABASE=knowledge_test \
   -e CACHE_STORE=array -e SESSION_DRIVER=array -e QUEUE_CONNECTION=sync \
   -e NOTION_TOKEN= -e NOTION_DATA_SOURCE_ID= -e GITHUB_TOKEN= -e GITHUB_WEBHOOK_SECRET= \
   -v "$PWD/.env.example:/var/www/html/.env:ro" app php artisan test
-docker compose run --rm --no-deps app vendor/bin/pint --test
+docker compose run --rm --interactive=false -T --no-deps app vendor/bin/pint --test
 ```
 
 ## Изменения и остановка
@@ -72,7 +72,7 @@ docker compose run --rm --no-deps app vendor/bin/pint --test
 ```bash
 docker compose build app
 docker compose up -d --wait db
-docker compose run --rm app php artisan migrate
+docker compose run --rm --interactive=false -T app php artisan migrate
 docker compose up -d --wait --force-recreate app worker scheduler caddy
 docker compose stats --no-stream
 ```

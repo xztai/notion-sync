@@ -1,5 +1,36 @@
 # База знаний
 
-Портал для публикации статей из Notion и GitHub. Поиск, JSON API и изображения работают с локальной копией данных.
+Русскоязычный портал для опубликованных статей из Notion и GitHub. Поиск, JSON API и фотографии работают с локальной копией. Загрузка из источников идёт через очередь PostgreSQL.
 
-[Локальный запуск и тестовые статьи](docs/local.md) · [Формат статьи и изображений](docs/contract.md)
+## Быстрый старт
+
+Для чистого клона нужны Docker Engine 25+, Docker Compose 2.20.2+ и Bash. Команды запускают локальный стенд на порту 8088. Если у вас уже есть файл окружения или порт занят, начните с [подробной инструкции](docs/local.md).
+
+```bash
+test -e .env || (umask 077 && cp .env.example .env)
+docker compose build app
+if grep -qx 'APP_KEY=' .env; then
+    docker compose run --rm --interactive=false -T --no-deps -v "$PWD/.env:/var/www/html/.env" app php artisan key:generate
+fi
+docker compose up -d --wait db
+docker compose run --rm --interactive=false -T app php artisan migrate
+docker compose up -d --wait app worker scheduler caddy
+```
+
+Откройте [каталог](http://localhost:8088/), [статус](http://localhost:8088/status) или [JSON API](http://localhost:8088/api/v1/articles). До первого импорта список пуст. Выберите подходящий источник.
+
+| Источник | Команда | Что проверить |
+| --- | --- | --- |
+| Локальные примеры | `docker compose exec app php artisan db:seed --class=DemoArticleSeeder` | Две видимые статьи и поиск по слову «маяк» |
+| GitHub | `docker compose exec app php artisan kb:github` | После обработки очереди найдётся «компас» |
+| Настроенный Notion | `docker compose exec app php artisan kb:sync --full` | Опубликованные страницы и локальные фото |
+
+Примеры остаются в БД отдельно от импортированных статей. Для проверки реального источника используйте стенд без сидера.
+
+## Документация
+
+- [Запуск, тесты и остановка](docs/local.md)
+- [Формат статей и изображений](docs/contract.md)
+- [HTTP API и настройка GitHub](docs/http.md) · [OpenAPI 3.1](docs/openapi.yaml)
+- [Демонстрация за пять минут](docs/demo.md)
+- [Задачи, ревью и результаты проверок](https://github.com/xztai/notion-sync/issues/9#issuecomment-7811249720)
