@@ -48,6 +48,34 @@ final class NotionClient
         }
     }
 
+    /** @return Generator<int, array<string, mixed>> Direct children in source order. */
+    public function children(string $parentId): Generator
+    {
+        $path = '/blocks/'.rawurlencode($parentId).'/children';
+
+        foreach ($this->paginate('GET', $path, ['page_size' => 100]) as $block) {
+            if (($block['object'] ?? null) !== 'block'
+                || ! is_string($block['type'] ?? null)
+                || ! is_bool($block['has_children'] ?? null)) {
+                throw new NotionException('invalid_block_schema');
+            }
+
+            yield $block;
+        }
+    }
+
+    /** Fetch a fresh file URL for the original block only. */
+    public function block(string $id): array
+    {
+        $block = $this->request('GET', '/blocks/'.rawurlencode($id), []);
+
+        if (($block['object'] ?? null) !== 'block' || ($block['id'] ?? null) !== $id || ($block['in_trash'] ?? false)) {
+            throw new NotionException('invalid_block_schema');
+        }
+
+        return $block;
+    }
+
     /** @return Generator<int, array<string, mixed>> */
     private function paginate(string $method, string $path, array $parameters): Generator
     {
