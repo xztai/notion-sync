@@ -66,6 +66,27 @@ class ArticleReaderTest extends TestCase
             ->assertSeeInOrder(['Проверить', 'Экран', "/media/{$id}/{$this->key}", 'Фото "А"', 'Готово']);
     }
 
+    public function test_json_only_includes_readable_fields_and_local_media_urls(): void
+    {
+        $id = $this->article->id;
+        $this->get('/api/v1/articles?q='.rawurlencode('"из вложенного блока"'))
+            ->assertOk()
+            ->assertJsonPath('data.0.id', $id);
+        $this->getJson("/api/v1/articles/{$id}")
+            ->assertOk()
+            ->assertJsonCount(4, 'data')
+            ->assertJsonPath('data.id', $id)
+            ->assertJsonPath('data.blocks.0.text', '<em>Текст из вложенного блока</em>')
+            ->assertJsonPath('data.blocks.1.children.1', [
+                'type' => 'image',
+                'alt' => 'Фото "А"',
+                'url' => "/media/{$id}/{$this->key}",
+                'children' => [],
+            ])
+            ->assertDontSee('internal-payload')
+            ->assertDontSee('private-external-id');
+    }
+
     public function test_a_stored_photo_requires_a_current_published_reference(): void
     {
         $id = $this->article->id;
