@@ -40,9 +40,9 @@ class NotionImportTest extends TestCase
         }
 
         $importer = app(NotionImporter::class);
-        $importer->full();
+        $importer->run(full: true);
         $ids = Article::orderBy('id')->pluck('id')->all();
-        $importer->full();
+        $importer->run(full: true);
 
         $this->assertCount(2, $ids);
         $this->assertSame($ids, Article::orderBy('id')->pluck('id')->all());
@@ -63,9 +63,9 @@ class NotionImportTest extends TestCase
             ->push($this->batch([$hidden]));
 
         $importer = app(NotionImporter::class);
-        $importer->full();
+        $importer->run(full: true);
         $article = Article::sole();
-        $importer->full();
+        $importer->run(full: true);
 
         $this->assertFalse($article->refresh()->published);
         $this->assertDatabaseCount('articles', 1);
@@ -120,11 +120,11 @@ class NotionImportTest extends TestCase
     private function assertFailedUpdateKeepsSnapshot(string $reason): void
     {
         $importer = app(NotionImporter::class);
-        $importer->full();
+        $importer->run(full: true);
         $before = Article::sole()->getRawOriginal();
 
         try {
-            $importer->full();
+            $importer->run(full: true);
             $this->fail('A failed update must be reported to the queue.');
         } catch (NotionException $error) {
             $this->assertSame($reason, $error->getMessage());
