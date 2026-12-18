@@ -12,6 +12,7 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class NotionCheckpointTest extends TestCase
@@ -150,6 +151,81 @@ class NotionCheckpointTest extends TestCase
         $this->assertDatabaseHas('sync_runs', [
             'mode' => 'full', 'status' => 'failed', 'error_code' => 'unexpected_empty_source', 'hidden' => 0,
         ]);
+    }
+
+    #[DataProvider('interruptions')]
+    public function test_a_broken_second_page_keeps_the_checkpoint_and_missing_articles_visible(
+        int $status, ?string $requestStatus, string $reason
+    ): void {
+        $first = $this->batch([$this->pages[0]]);
+        $second = $this->batch([$this->pages[1]]);
+        Http::fakeSequence()
+            ->push($this->batch($this->pages))
+            ->push($this->body('маяк'))
+            ->push($this->body('среда'))
+            ->push([...$first, 'has_more' => true, 'next_cursor' => 'continued'])
+            ->push($this->body('маяк'))
+            ->push([...$second, 'request_status' => ['type' => $requestStatus]], $status)
+            ->push($this->batch($this->pages));
+
+        $importer = app(NotionImporter::class);
+        $importer->run();
+        $before = $this->checkpoint();
+        $articles = Article::orderBy('id')->pluck('body_text', 'id')->all();
+        $this->travel(10)->minutes();
+
+        try {
+            $importer->run(full: true);
+            $this->fail('A partial list cannot confirm the absence of an article.');
+        } catch (NotionException $error) {
+            $this->assertSame($reason, $error->getMessage());
+        }
+
+        $this->assertTrue($this->checkpoint()->eq($before));
+        $this->assertDatabaseHas('sync_runs', [
+            'mode' => 'full', 'status' => 'failed', 'error_code' => $reason, 'hidden' => 0,
+        ]);
+        $this->assertSame($articles, Article::where('published', true)->orderBy('id')->pluck('body_text', 'id')->all());
+
+        $importer->run();
+        $this->assertTrue($this->checkpoint()->gt($before));
+        $this->assertDatabaseCount('articles', 2);
+        $this->assertSame('success', SyncRun::latest('id')->value('status'));
+        Http::assertSent(fn (Request $request) => ($request['start_cursor'] ?? null) === 'continued');
+        Http::assertSent(fn (Request $request) => ($request['filter']['last_edited_time']['on_or_after'] ?? null)
+            === '2026-10-28T07:14:42.123Z');
+        Http::assertSentCount(7);
+    }
+
+    public static function interruptions(): array
+    {
+        return [
+            'permission lost' => [403, null, 'access_denied'],
+            'temporary outage' => [503, null, 'http_503'],
+            'partial result' => [200, 'incomplete', 'incomplete_response'],
+            'malformed status' => [200, null, 'incomplete_response'],
+        ];
+    }
+
+    public function test_an_empty_delta_advances_the_checkpoint_without_hiding_anything(): void
+    {
+        Http::fakeSequence()
+            ->push($this->batch([$this->pages[0]]))
+            ->push($this->body('маяк'))
+            ->push($this->batch([]));
+
+        $importer = app(NotionImporter::class);
+        $importer->run();
+        $before = $this->checkpoint();
+        $this->travel(10)->minutes();
+        $importer->run();
+
+        $this->assertTrue(Article::sole()->published);
+        $this->assertTrue($this->checkpoint()->gt($before));
+        $this->assertDatabaseHas('sync_runs', [
+            'mode' => 'delta', 'status' => 'success', 'seen' => 0, 'hidden' => 0,
+        ]);
+        Http::assertSentCount(3);
     }
 
     private function checkpoint(): CarbonImmutable
