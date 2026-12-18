@@ -31,6 +31,8 @@ docker compose up -d --wait app worker scheduler caddy
 
 - [Запуск, тесты и остановка](docs/local.md)
 - [Формат статей и изображений](docs/contract.md)
+- [Импорт и восстановление очереди](docs/sync.md)
+- [Выкладка на VPS и резервные копии](docs/deploy.md)
 - [HTTP API и настройка GitHub](docs/http.md) · [OpenAPI 3.1](docs/openapi.yaml)
 - [Демонстрация за пять минут](docs/demo.md)
 - [Задачи, ревью и результаты проверок](https://github.com/xztai/notion-sync/issues/9#issuecomment-7811249720)

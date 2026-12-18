@@ -11,8 +11,6 @@ x-php: &php
   image: ${COMPOSE_PROJECT_NAME}-php
   pull_policy: never
   env_file: ${APP_ENV_FILE:-.env}
-  volumes:
-    - media:/var/www/html/storage/app/private
 
 x-background: &background
   <<: *php
@@ -46,7 +44,10 @@ services:
       context: .
       args:
         APP_ENV: ${APP_ENV:-production}
+        RELEASE_SHA: ${RELEASE_SHA:-local}
     mem_limit: 384m
+    volumes:
+      - media:/var/www/html/storage/app/private:ro
     depends_on:
       db:
         condition: service_healthy
@@ -61,6 +62,8 @@ services:
   worker:
     <<: *background
     mem_limit: 256m
+    volumes:
+      - media:/var/www/html/storage/app/private
     stop_grace_period: 130s
     command: ["php", "artisan", "queue:work", "database", "--sleep=2", "--tries=3", "--timeout=120", "--memory=160"]
 

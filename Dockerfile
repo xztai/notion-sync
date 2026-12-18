@@ -27,8 +27,12 @@ RUN --mount=type=cache,target=/root/.cache/composer \
     && composer install --prefer-dist --no-scripts --no-autoloader --no-progress --no-interaction
 
 COPY . .
-RUN composer dump-autoload --optimize --no-interaction
+RUN if [ "$APP_ENV" != local ] && [ "$APP_ENV" != testing ]; then rm -rf tests phpunit.xml docs; fi \
+    && composer dump-autoload --optimize --no-interaction \
+    && composer check-platform-reqs
 
 FROM runtime
+ARG RELEASE_SHA=local
+LABEL org.opencontainers.image.revision=$RELEASE_SHA
 COPY --from=build /var/www/html/ ./
 RUN chown -R www-data:www-data storage bootstrap/cache
