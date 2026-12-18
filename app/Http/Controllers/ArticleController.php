@@ -2,18 +2,37 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Article;
+use App\Http\Requests\ArticleIndexRequest;
+use App\Services\ArticleBlocks;
+use App\Services\ArticleSearch;
 use Illuminate\View\View;
 
 class ArticleController extends Controller
 {
-    /** List public articles with a short local preview. */
-    public function index(): View
+    /** Keep validated filters when paging through local results. */
+    public function index(ArticleIndexRequest $request, ArticleSearch $search): View
     {
-        $articles = Article::where('published', true)
-            ->orderByDesc('id')
-            ->paginate(10, ['id', 'title', 'source', 'body_text']);
+        $query = $request->term();
+        $filters = $request->filters();
+        $articles = $search->paginate(
+            $query,
+            $request->integer('page', 1),
+            $request->integer('per_page', 10),
+            preview: true,
+        )->appends($filters);
 
-        return view('articles.index', compact('articles'));
+        return view('articles.index', compact('articles', 'query', 'filters'));
+    }
+
+    /** Preserve the exact catalogue page when returning from a document. */
+    public function show(string $id, ArticleIndexRequest $request, ArticleSearch $search, ArticleBlocks $blocks): View
+    {
+        $article = $search->find($id);
+
+        return view('articles.show', [
+            'article' => $article,
+            'blocks' => $blocks->forReader($article),
+            'back' => route('articles.index', $request->filters()),
+        ]);
     }
 }

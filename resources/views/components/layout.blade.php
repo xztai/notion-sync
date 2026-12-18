@@ -17,6 +17,9 @@
                 <img src="/book.svg" alt="" width="34" height="31">
                 {{ config('app.name') }}
             </a>
+            <nav class="d-flex align-items-center gap-3" aria-label="Разделы">
+                <a class="py-2" href="{{ route('api.articles.index') }}">API</a>
+            </nav>
         </div>
     </header>
     <main class="container" id="content">
