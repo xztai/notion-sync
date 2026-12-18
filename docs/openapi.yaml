@@ -39,7 +39,7 @@ paths:
           schema: {type: integer, minimum: 1, maximum: 50, default: 10}
       responses:
         '200':
-          description: Страница с общим числом подходящих статей. При отсутствии результатов data пуст.
+          description: Страница с общим числом подходящих статей. При отсутствии результатов массив data пуст.
           content:
             application/json:
               schema:
@@ -50,6 +50,18 @@ paths:
                   value:
                     data:
                       - {id: 2, title: Подготовка аудитории, source: notion}
+                    meta: {current_page: 1, per_page: 10, total: 1, last_page: 1}
+                secondPage:
+                  summary: Вторая страница каталога с per_page=1
+                  value:
+                    data:
+                      - {id: 2, title: Подготовка аудитории, source: notion}
+                    meta: {current_page: 2, per_page: 1, total: 3, last_page: 3}
+                guide:
+                  summary: Поиск по слову «компас»
+                  value:
+                    data:
+                      - {id: 3, title: Как сориентировать карту, source: github}
                     meta: {current_page: 1, per_page: 10, total: 1, last_page: 1}
                 empty:
                   summary: Совпадений нет
@@ -70,10 +82,19 @@ paths:
                     additionalProperties:
                       type: array
                       items: {type: string}
-              example:
-                message: Номер страницы должен быть целым числом от 1.
-                errors:
-                  page: [Номер страницы должен быть целым числом от 1.]
+              examples:
+                invalidPage:
+                  summary: Номер страницы равен нулю
+                  value:
+                    message: Номер страницы должен быть целым числом от 1.
+                    errors:
+                      page: [Номер страницы должен быть целым числом от 1.]
+                invalidSize:
+                  summary: Запрошена 51 статья на странице
+                  value:
+                    message: Укажите от 1 до 50 статей на странице.
+                    errors:
+                      per_page: [Укажите от 1 до 50 статей на странице.]
   /api/v1/articles/{id}:
     get:
       operationId: getArticle
@@ -108,11 +129,17 @@ paths:
                       text: Оборудование
                       children: []
                     - type: bullet
-                      text: Проверить экран
+                      text: Подключите ноутбук к проектору и выберите вход HDMI.
                       children:
                         - type: bullet
-                          text: Проверьте, видно ли слово «маяк».
+                          text: Откройте первый слайд со словом «маяк».
                           children: []
+                        - type: bullet
+                          text: Проверьте с последнего ряда, что текст хорошо виден.
+                          children: []
+                    - type: paragraph
+                      text: Включите звук и проверьте громкость на короткой записи.
+                      children: []
                     - type: image
                       url: /media/2/4bb5c7dc6d52db96871023778bd1a53c920e625a663481601ceca0d387def7e2.jpg
                       alt: Экран
