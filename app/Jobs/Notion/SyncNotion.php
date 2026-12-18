@@ -17,11 +17,13 @@ final class SyncNotion implements ShouldQueue
 
     public array $backoff = [10, 30];
 
+    public function __construct(public readonly bool $full = false) {}
+
     /** Defer rate limits without multiplying queue and HTTP attempts. */
     public function handle(NotionImporter $importer): void
     {
         try {
-            $importer->full();
+            $importer->run($this->full);
         } catch (NotionException $error) {
             if (! $error->retryable) {
                 $this->fail($error);

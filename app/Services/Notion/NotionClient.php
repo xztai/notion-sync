@@ -2,6 +2,7 @@
 
 namespace App\Services\Notion;
 
+use Carbon\CarbonImmutable;
 use Generator;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\Client\ConnectionException;
@@ -19,7 +20,7 @@ final class NotionClient
      *
      * @return Generator<int, array<string, mixed>>
      */
-    public function pages(int $pageSize = 100): Generator
+    public function pages(int $pageSize = 100, ?CarbonImmutable $editedSince = null): Generator
     {
         $source = config('services.notion.data_source_id');
 
@@ -34,6 +35,13 @@ final class NotionClient
         // Passing an associative query array would lose the repeated parameter.
         $path = '/data_sources/'.rawurlencode($source).'/query?filter_properties=title&filter_properties=Published';
         $parameters = ['result_type' => 'page', 'page_size' => $pageSize];
+
+        if ($editedSince !== null) {
+            $parameters['filter'] = [
+                'timestamp' => 'last_edited_time',
+                'last_edited_time' => ['on_or_after' => $editedSince->utc()->format('Y-m-d\TH:i:s.v\Z')],
+            ];
+        }
 
         foreach ($this->paginate('POST', $path, $parameters) as $page) {
             $flag = $page['properties']['Published'] ?? null;
