@@ -4,6 +4,7 @@ namespace Tests\Feature\Sync;
 
 use App\Models\Article;
 use App\Models\SyncRun;
+use App\Services\Notion\NotionException;
 use App\Services\Notion\NotionImporter;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -83,6 +84,72 @@ class NotionCheckpointTest extends TestCase
         $this->assertSame($other, $articles[1]->refresh()->getRawOriginal());
         $this->assertDatabaseCount('articles', 2);
         Http::assertSentCount(5);
+    }
+
+    public function test_only_full_scans_hide_missing_notion_ids_and_explicit_republication_reloads_the_tree(): void
+    {
+        $first = $this->pages[0];
+        $draft = $first;
+        $draft['properties']['Published']['checkbox'] = false;
+
+        Http::fakeSequence()
+            ->push($this->batch($this->pages))
+            ->push($this->body('маяк'))
+            ->push($this->body('среда'))
+            ->push($this->batch([$draft]))
+            ->push($this->batch([$first]))
+            ->push($this->body('снова видно'))
+            ->push($this->batch([$first]))
+            ->push($this->body('снова видно'));
+
+        $importer = app(NotionImporter::class);
+        $importer->run();
+        [$a, $b] = Article::orderBy('id')->get()->all();
+        $guide = $a->replicate(['search_vector']);
+        $guide->source = 'github';
+        $guide->save();
+
+        $importer->run();
+        $this->assertFalse($a->refresh()->published);
+        $this->assertTrue($b->refresh()->published);
+        $this->assertSame(1, SyncRun::latest('id')->value('hidden'));
+        Http::assertSentCount(4);
+
+        $importer->run();
+        $this->assertTrue($a->refresh()->published);
+        $this->assertSame('снова видно', $a->body_text);
+        $this->assertTrue($b->refresh()->published);
+
+        $importer->run(full: true);
+        $this->assertTrue($a->refresh()->published);
+        $this->assertFalse($b->refresh()->published);
+        $this->assertTrue($guide->refresh()->published);
+        $this->assertSame(1, SyncRun::latest('id')->value('hidden'));
+    }
+
+    public function test_an_empty_full_scan_with_existing_data_requires_manual_review(): void
+    {
+        Http::fakeSequence()
+            ->push($this->batch([$this->pages[0]]))
+            ->push($this->body('маяк'))
+            ->push($this->batch([]));
+
+        $importer = app(NotionImporter::class);
+        $importer->run();
+        $before = $this->checkpoint();
+
+        try {
+            $importer->run(full: true);
+            $this->fail('A suspiciously empty scan must fail.');
+        } catch (NotionException $error) {
+            $this->assertSame('unexpected_empty_source', $error->getMessage());
+        }
+
+        $this->assertTrue(Article::sole()->published);
+        $this->assertTrue($this->checkpoint()->eq($before));
+        $this->assertDatabaseHas('sync_runs', [
+            'mode' => 'full', 'status' => 'failed', 'error_code' => 'unexpected_empty_source', 'hidden' => 0,
+        ]);
     }
 
     private function checkpoint(): CarbonImmutable

@@ -28,12 +28,22 @@ final readonly class NotionImporter
             // Notion may round last_edited_time to the minute.
             $since = $full ? null : CarbonImmutable::parse($checkpoint)->subMinutes(2);
 
+            $seen = [];
             foreach ($this->client->pages(editedSince: $since) as $page) {
+                if (isset($seen[$page['id']])) {
+                    throw new NotionException('duplicate_page');
+                }
+
+                $seen[$page['id']] = true;
                 $run->seen++;
                 $this->importPage($page, $run, $full);
             }
 
-            DB::transaction(function () use ($startedAt, $run) {
+            DB::transaction(function () use ($startedAt, $run, $full, $seen) {
+                if ($full) {
+                    $run->hidden += $this->hideMissing(array_keys($seen));
+                }
+
                 DB::table('sync_states')->updateOrInsert(
                     ['source' => 'notion'],
                     ['checkpoint_at' => $startedAt->format('Y-m-d H:i:s.uP')],
@@ -47,6 +57,20 @@ final readonly class NotionImporter
 
             throw $error;
         }
+    }
+
+    /** The difference is safe only when every page of the full scan succeeded. */
+    private function hideMissing(array $ids): int
+    {
+        $articles = Article::where('source', 'notion');
+
+        if ($ids === [] && $articles->exists()) {
+            throw new NotionException('unexpected_empty_source');
+        }
+
+        return $articles->where('published', true)
+            ->whereNotIn('external_id', $ids)
+            ->update(['published' => false]);
     }
 
     private function importPage(array $page, SyncRun $run, bool $full): void

@@ -100,7 +100,8 @@ final class NotionClient
                 throw new NotionException('invalid_response');
             }
 
-            if (($response['request_status']['type'] ?? 'complete') !== 'complete') {
+            if (array_key_exists('request_status', $response)
+                && ($response['request_status']['type'] ?? null) !== 'complete') {
                 throw new NotionException('incomplete_response');
             }
 
