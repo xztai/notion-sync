@@ -55,12 +55,12 @@ class StatusTest extends TestCase
     {
         $start = CarbonImmutable::now('UTC');
         $notion = SyncRun::start('notion', 'delta', $start);
+        $this->get('/status')->assertSee('Выполняется');
         $notion->finish();
         $this->travel(5)->minutes();
         SyncRun::start('notion', 'delta', $start->addMinutes(5))->finish('private-code');
 
         $github = SyncRun::start('github', 'guide', $start->addMinutes(5));
-        $this->get('/status')->assertSee('Выполняется');
         $github->seen++;
         $github->updated++;
         $github->finish();
@@ -76,9 +76,9 @@ class StatusTest extends TestCase
         $this->get('/status')
             ->assertOk()
             ->assertViewHas('failed', 1)
+            ->assertViewHas('sources', fn (array $sources) => ! isset($sources['GitHub']))
             ->assertSeeInOrder([
                 'Notion', 'Ошибка последнего запуска', $start->format('d.m.Y H:i:s').' UTC',
-                'GitHub', 'Проверено 1, обновлено 1', $start->addMinutes(5)->format('d.m.Y H:i:s').' UTC',
             ])
             ->assertDontSee('private-');
     }

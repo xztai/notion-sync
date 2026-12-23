@@ -4,13 +4,9 @@
 
 Откройте портал в приватном окне. Для полного сценария нужен отдельный стенд без сидера, с двумя опубликованными страницами Notion и настроенным [вебхуком GitHub](http.md#github). Оставьте черновик скрытым. В «Подготовке аудитории» проверьте вложенный пункт со словом «маяк» и фотографию.
 
-На новом стенде [подключите Notion](sync.md) и выберите источник в своей сессии портала. Затем поставьте загрузку GitHub в очередь.
+На новом стенде [подключите Notion](sync.md) и выберите источник в своей сессии портала. Затем откройте `/github`, подключите свой репозиторий и нажмите «Загрузить статьи».
 
-```bash
-docker compose exec app php artisan kb:github
-```
-
-Дождитесь загрузки в разделе **Notion** и успеха GitHub на `/status`. Сохраните ID обеих статей Notion и статьи GitHub. Запишите её SHA из таблицы `articles`. Откройте личные статьи через API в той же сессии браузера. Для публичных статей доступны [команды curl](http.md).
+Дождитесь загрузки в разделах **Notion** и **GitHub**. Сохраните ID обеих статей Notion и статьи GitHub. Запишите её SHA из таблицы `articles`. Откройте личные статьи через API в той же сессии браузера. Для публичных статей доступны [команды curl](http.md).
 
 ## Порядок показа
 
@@ -20,8 +16,8 @@ docker compose exec app php artisan kb:github
 | 00:40–01:25 | В Notion замените «маяк» на «парус». После обновления времени правки нажмите «Загрузить статьи» в разделе Notion. | Задача в очереди. Во время импорта портал доступен. |
 | 01:25–02:10 | Откройте JSON списка и детали по сохранённому ID, затем запросите `?page=0`. | В статье есть `children` и локальный `url`. В ответе 422 есть ошибка поля `page`. |
 | 02:10–03:00 | Сверьте оба слова на сайте и в API. Откройте адрес личной статьи в сессии без входа. | По слову «парус» находится прежний ID. Поиск «маяк» пуст. Без входа адрес личной статьи возвращает 404. |
-| 03:00–03:45 | Найдите «меридиан» в статье GitHub. В истории webhook выберите push с правкой [учебного файла](../kb/guide.md) и нажмите Redeliver. | У статьи прежний ID и новый SHA. Для принятого ID доставки ответ 200 с `duplicate`. В БД осталась одна доставка, повторного импорта нет. |
-| 03:45–04:30 | Откройте `/status` и выполните `docker compose stats --no-stream`. Покажите сохранённый пример восстановления задачи по UUID. | Видны состояние воркера, результат импорта GitHub и лимиты контейнеров. |
+| 03:00–03:45 | Найдите «меридиан» в статье GitHub. В истории webhook выберите push с правкой учебного файла из `kb/` вашего репозитория и нажмите Redeliver. | У статьи прежний ID и новый SHA. Для принятого ID доставки ответ 200 с `duplicate`. В БД осталась одна доставка, повторного импорта нет. |
+| 03:45–04:30 | Откройте `/status` и выполните `docker compose stats --no-stream`. Покажите сохранённый пример восстановления задачи по UUID. | Видны состояние воркера и лимиты контейнеров. Результат импорта доступен на `/github`. |
 | 04:30–05:00 | Откройте [задачи и результаты](https://github.com/xztai/notion-sync/issues/9#issuecomment-7811249720) и [историю PR](https://github.com/xztai/notion-sync/pulls?q=is%3Apr+is%3Amerged). | Можно сверить версию стенда, изменения, ревью и результаты проверок. |
 
 ## Контрольные запросы
@@ -33,13 +29,13 @@ docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d 
 SELECT id, source, title, revision FROM articles WHERE published ORDER BY id;
 SELECT id, source, mode, status, seen, updated, skipped, hidden
 FROM sync_runs ORDER BY id DESC LIMIT 6;
-SELECT delivery_id, received_at FROM webhook_deliveries
-WHERE provider = 'github' ORDER BY received_at DESC LIMIT 3;
+SELECT github_connection_id, delivery_id, received_at FROM github_webhook_deliveries
+ORDER BY received_at DESC LIMIT 3;
 SELECT count(*) AS pending_guides FROM jobs WHERE payload LIKE '%SyncGuide%';
 SQL
 ```
 
-Сверить версию файла с последней загруженной веткой можно командой `git rev-parse origin/main:kb/guide.md` после `git fetch origin`.
+Сверить версию файла с последней загруженной веткой можно командой `git rev-parse origin/<ветка>:kb/guide.md` после `git fetch origin` в клоне подключённого репозитория.
 
 ## Запасной вариант
 

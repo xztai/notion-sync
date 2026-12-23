@@ -237,6 +237,8 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 message: Доступ запрещён.
+        '404':
+          description: UUID вебхука имеет некорректный формат.
         '422':
           description: Некорректный JSON или отсутствуют обязательные поля события.
           content:

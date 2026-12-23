@@ -54,6 +54,17 @@ class DirectoryImportTest extends TestCase
         $this->assertSame(0, $job->attempts);
     }
 
+    public function test_a_legacy_job_without_a_connection_exits_without_importing(): void
+    {
+        $payload = 'O:'.strlen(SyncGuide::class).':"'.SyncGuide::class.'":0:{}';
+        $job = unserialize($payload, ['allowed_classes' => [SyncGuide::class]]);
+
+        $job->handle(app(DirectoryImporter::class));
+
+        Http::assertNothingSent();
+        $this->assertDatabaseCount('sync_runs', 0);
+    }
+
     public function test_imports_nested_markdown_and_updates_only_changed_revisions(): void
     {
         $this->withSession([NotionSettings::SESSION_CONNECTION => $this->connection->notion_connection_id]);
