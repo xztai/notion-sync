@@ -60,14 +60,20 @@ final class ArticleSearch
     private function published(): Builder
     {
         $articles = Article::query()->where('published', true);
-        if (! NotionSettings::usesOAuth()) {
-            return $articles->whereNull('notion_source_id');
-        }
-
         $connectionId = NotionSettings::sessionConnectionId($this->request);
 
         return $articles->where(function (Builder $visible) use ($connectionId) {
-            $visible->where(fn (Builder $public) => $public->whereNull('notion_source_id')->where('source', '<>', 'notion'));
+            $visible->where(function (Builder $public) {
+                $public->whereNull('notion_source_id')->whereNull('github_connection_id');
+
+                if (NotionSettings::usesOAuth()) {
+                    $public->where('source', '<>', 'notion');
+                }
+
+                if (! config('github.legacy_enabled', true)) {
+                    $public->where('source', '<>', 'github');
+                }
+            });
 
             if ($connectionId !== null) {
                 $visible->orWhereIn('notion_source_id', DB::table('notion_connections')
@@ -78,6 +84,13 @@ final class ArticleSearch
                     ->where('notion_connections.id', $connectionId)
                     ->where('notion_connections.needs_reauthorization', false)
                     ->select('notion_sources.id'));
+
+                $visible->orWhereExists(DB::table('github_connections')
+                    ->join('notion_connections', 'notion_connections.id', '=', 'github_connections.notion_connection_id')
+                    ->where('notion_connections.id', $connectionId)
+                    ->where('notion_connections.needs_reauthorization', false)
+                    ->whereColumn('github_connections.id', 'articles.github_connection_id')
+                    ->whereColumn('github_connections.generation', 'articles.github_generation'));
             }
         });
     }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\ArticleController;
+use App\Http\Controllers\GitHubConnectionController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\NotionController;
 use App\Http\Middleware\PreventNotionCaching;
@@ -21,4 +22,7 @@ Route::middleware(PreventNotionCaching::class)->group(function () {
     Route::post('/notion/source', [NotionController::class, 'select'])->name('notion.select');
     Route::post('/notion/sync', [NotionController::class, 'sync'])->name('notion.sync');
     Route::post('/auth/notion/logout', [NotionController::class, 'logout'])->name('notion.logout');
+
+    Route::get('/github', [GitHubConnectionController::class, 'index'])->name('github.index');
+    Route::post('/github', [GitHubConnectionController::class, 'save'])->name('github.save');
 });

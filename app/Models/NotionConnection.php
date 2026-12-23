@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 /** Notion authorization belonging to one user within a workspace. */
 #[Fillable([
@@ -30,6 +31,12 @@ final class NotionConnection extends Model
     public function activeSource(): BelongsTo
     {
         return $this->belongsTo(NotionSource::class);
+    }
+
+    /** @return HasOne<GitHubConnection, $this> */
+    public function githubConnection(): HasOne
+    {
+        return $this->hasOne(GitHubConnection::class);
     }
 
     /** @return array<string, string> */

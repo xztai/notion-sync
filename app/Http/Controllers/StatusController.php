@@ -23,7 +23,9 @@ final class StatusController extends Controller
             $heartbeat = Cache::get('worker:heartbeat');
             $lastSeen = is_int($heartbeat) ? CarbonImmutable::createFromTimestampUTC($heartbeat) : null;
             $sources = NotionSettings::usesOAuth() ? [] : ['Notion' => $this->summary('notion')];
-            $sources['GitHub'] = $this->summary('github');
+            if (config('github.legacy_enabled', true)) {
+                $sources['GitHub'] = $this->summary('github');
+            }
         } catch (PDOException) {
             return response()->view('status', ['offline' => true], 503)->header('Cache-Control', 'no-store');
         }
@@ -42,7 +44,9 @@ final class StatusController extends Controller
     /** @return array{latest: ?SyncRun, success: ?CarbonInterface} */
     private function summary(string $source): array
     {
-        $runs = SyncRun::where('source', $source)->whereNull('notion_source_id')->latest('started_at')->latest('id');
+        $runs = SyncRun::where('source', $source)
+            ->whereNull('notion_source_id')->whereNull('github_connection_id')
+            ->latest('started_at')->latest('id');
         $latest = (clone $runs)->first(['status', 'started_at', 'finished_at', 'seen', 'updated', 'skipped', 'hidden']);
         $success = $latest?->status === 'success'
             ? $latest->finished_at

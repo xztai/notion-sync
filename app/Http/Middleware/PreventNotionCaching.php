@@ -17,7 +17,7 @@ final class PreventNotionCaching
         if (NotionSettings::usesOAuth()) {
             $response->headers->set('Cache-Control', 'private, no-store');
 
-            if ($request->routeIs('notion.*')) {
+            if ($request->routeIs('notion.*', 'github.*')) {
                 $response->headers->set('Referrer-Policy', 'no-referrer');
             }
         }
