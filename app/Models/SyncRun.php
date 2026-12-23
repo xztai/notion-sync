@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 
 /** One import attempt. Metrics are flushed together when the attempt finishes. */
-#[Fillable(['source', 'mode', 'started_at'])]
+#[Fillable(['source', 'mode', 'started_at', 'notion_source_id'])]
 #[DateFormat('Y-m-d H:i:s.u')]
 class SyncRun extends Model
 {
@@ -23,9 +23,11 @@ class SyncRun extends Model
     ];
 
     /** Persist the start before calling the external source. */
-    public static function start(string $source, string $mode, CarbonImmutable $startedAt): self
+    public static function start(string $source, string $mode, CarbonImmutable $startedAt, ?int $notionSourceId = null): self
     {
-        return self::create(['source' => $source, 'mode' => $mode, 'started_at' => $startedAt]);
+        return self::create([
+            'source' => $source, 'mode' => $mode, 'started_at' => $startedAt, 'notion_source_id' => $notionSourceId,
+        ]);
     }
 
     /** A failure stores a local code, never the upstream exception message. */

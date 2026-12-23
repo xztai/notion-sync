@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 /** Local snapshot of a document, including its last complete block tree. */
 #[Fillable([
     'source', 'external_id', 'title', 'blocks', 'body_text',
-    'published', 'source_edited_at', 'revision',
+    'published', 'source_edited_at', 'revision', 'notion_source_id',
 ])]
 #[DateFormat('Y-m-d H:i:s.u')]
 class Article extends Model

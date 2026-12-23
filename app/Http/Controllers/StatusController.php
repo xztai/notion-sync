@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\NotionConnection;
 use App\Models\SyncRun;
+use App\Services\Notion\NotionSettings;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Response;
@@ -16,13 +18,12 @@ final class StatusController extends Controller
     public function __invoke(): Response
     {
         try {
-            $failed = DB::table('failed_jobs')->count();
+            $privateNotion = NotionSettings::usesOAuth() || NotionConnection::exists();
+            $failed = $privateNotion ? null : DB::table('failed_jobs')->count();
             $heartbeat = Cache::get('worker:heartbeat');
             $lastSeen = is_int($heartbeat) ? CarbonImmutable::createFromTimestampUTC($heartbeat) : null;
-            $sources = [
-                'Notion' => $this->summary('notion'),
-                'GitHub' => $this->summary('github'),
-            ];
+            $sources = NotionSettings::usesOAuth() ? [] : ['Notion' => $this->summary('notion')];
+            $sources['GitHub'] = $this->summary('github');
         } catch (PDOException) {
             return response()->view('status', ['offline' => true], 503)->header('Cache-Control', 'no-store');
         }
@@ -41,7 +42,7 @@ final class StatusController extends Controller
     /** @return array{latest: ?SyncRun, success: ?CarbonInterface} */
     private function summary(string $source): array
     {
-        $runs = SyncRun::where('source', $source)->latest('started_at')->latest('id');
+        $runs = SyncRun::where('source', $source)->whereNull('notion_source_id')->latest('started_at')->latest('id');
         $latest = (clone $runs)->first(['status', 'started_at', 'finished_at', 'seen', 'updated', 'skipped', 'hidden']);
         $success = $latest?->status === 'success'
             ? $latest->finished_at

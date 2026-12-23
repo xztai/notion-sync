@@ -15,6 +15,9 @@ return [
     */
 
     'notion' => [
+        'client_id' => env('NOTION_CLIENT_ID'),
+        'client_secret' => env('NOTION_CLIENT_SECRET'),
+        'redirect_uri' => env('NOTION_REDIRECT_URI'),
         'token' => env('NOTION_TOKEN'),
         'data_source_id' => env('NOTION_DATA_SOURCE_ID'),
         'version' => env('NOTION_VERSION', '2026-12-01'),

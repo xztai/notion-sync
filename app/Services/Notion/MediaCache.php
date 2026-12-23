@@ -24,7 +24,7 @@ final class MediaCache
     public function __construct(private readonly NotionClient $client) {}
 
     /** Return a content key only after the entire image is readable on the shared disk. */
-    public function store(#[SensitiveParameter] array $block): string
+    public function store(#[SensitiveParameter] array $block, ?NotionClient $client = null): string
     {
         $disk = Storage::disk('local');
         $disk->makeDirectory('media');
@@ -36,7 +36,7 @@ final class MediaCache
 
         try {
             if (! $this->download($block, $temporary)) {
-                $fresh = $this->client->block($block['id']);
+                $fresh = ($client ?? $this->client)->block($block['id']);
 
                 if (! $this->download($fresh, $temporary)) {
                     throw new NotionException('media_expired');

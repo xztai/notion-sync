@@ -22,10 +22,12 @@
                     @endif
                 </dd>
             </div>
-            <div>
-                <dt>Неудачные задачи</dt>
-                <dd @class(['text-danger' => $failed > 0])>{{ $failed }}</dd>
-            </div>
+            @if ($failed !== null)
+                <div>
+                    <dt>Неудачные задачи</dt>
+                    <dd @class(['text-danger' => $failed > 0])>{{ $failed }}</dd>
+                </div>
+            @endif
         </dl>
 
         <h2>Импорт статей</h2>
