@@ -9,7 +9,7 @@ final class SyncGitHub extends Command
 {
     protected $signature = 'kb:github';
 
-    protected $description = 'Queue the configured GitHub guide for import';
+    protected $description = 'Queue the GitHub knowledge base directory for import';
 
     /** Manual recovery follows the same import path as incoming pushes. */
     public function handle(): int

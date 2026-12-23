@@ -13,7 +13,7 @@ use Symfony\Component\HttpFoundation\Response;
 
 final class GitHubWebhookController extends Controller
 {
-    /** Acknowledge a verified push without waiting for the Contents API. */
+    /** Acknowledge a verified push without waiting for the GitHub API. */
     public function __invoke(Request $request): Response
     {
         $body = $request->getContent();

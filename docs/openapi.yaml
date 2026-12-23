@@ -159,7 +159,7 @@ paths:
       summary: Подтвердить ping или поставить импорт по push
       description: >
         GitHub отправляет JSON по HTTPS. Для push обязательны идентификатор доставки,
-        repository.full_name и ref. Импорт читает актуальную версию kb/guide.md из main.
+        repository.full_name и ref. Импорт читает Markdown-файлы из kb/ и её подпапок в main.
       security:
         - GitHubSignature: []
       parameters:
