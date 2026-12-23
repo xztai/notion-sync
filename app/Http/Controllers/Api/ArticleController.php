@@ -10,7 +10,7 @@ use App\Services\ArticleSearch;
 
 final class ArticleController extends Controller
 {
-    /** Search the public catalogue without selecting article bodies or blocks. */
+    /** Search visible article summaries without loading bodies or blocks. */
     public function index(ArticleIndexRequest $request, ArticleSearch $search): ArticleListResource
     {
         return new ArticleListResource($search->paginate(

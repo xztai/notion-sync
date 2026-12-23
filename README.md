@@ -23,7 +23,7 @@ docker compose up -d --wait app worker scheduler caddy
 | --- | --- | --- |
 | Локальные примеры | `docker compose exec app php artisan db:seed --class=DemoArticleSeeder` | Две видимые статьи и поиск по слову «маяк» |
 | GitHub | `docker compose exec app php artisan kb:github` | После обработки очереди найдётся «компас» |
-| Настроенный Notion | `docker compose exec app php artisan kb:sync --full` | Опубликованные страницы и локальные фото |
+| Настроенный Notion | Войдите через Notion и выберите источник в [разделе Notion](http://localhost:8088/notion) | Опубликованные страницы и локальные фото в вашем каталоге |
 
 Примеры остаются в БД отдельно от импортированных статей. Для проверки реального источника используйте стенд без сидера.
 

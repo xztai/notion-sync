@@ -22,40 +22,44 @@
                     @endif
                 </dd>
             </div>
-            <div>
-                <dt>Неудачные задачи</dt>
-                <dd @class(['text-danger' => $failed > 0])>{{ $failed }}</dd>
-            </div>
+            @if ($failed !== null)
+                <div>
+                    <dt>Неудачные задачи</dt>
+                    <dd @class(['text-danger' => $failed > 0])>{{ $failed }}</dd>
+                </div>
+            @endif
         </dl>
 
-        <h2>Импорт статей</h2>
-        <dl class="health">
-            @foreach ($sources as $name => ['latest' => $run, 'success' => $success])
-                <div>
-                    <dt>{{ $name }}</dt>
-                    <dd>
-                        @if ($run === null)
-                            <span class="signal">Ожидание первой загрузки</span>
-                        @else
-                            @if ($run->status === 'running')
-                                <span class="signal">Выполняется</span>
-                            @elseif ($run->status === 'failed')
-                                <span class="signal signal-error">Ошибка последнего запуска</span>
+        @if ($sources !== [])
+            <h2>Импорт статей</h2>
+            <dl class="health">
+                @foreach ($sources as $name => ['latest' => $run, 'success' => $success])
+                    <div>
+                        <dt>{{ $name }}</dt>
+                        <dd>
+                            @if ($run === null)
+                                <span class="signal">Ожидание первой загрузки</span>
                             @else
-                                <span class="signal signal-ok">Завершён</span>
-                                <span class="metrics">Проверено {{ $run->seen }}, обновлено {{ $run->updated }},
-                                    пропущено {{ $run->skipped }}, скрыто {{ $run->hidden }}</span>
+                                @if ($run->status === 'running')
+                                    <span class="signal">Выполняется</span>
+                                @elseif ($run->status === 'failed')
+                                    <span class="signal signal-error">Ошибка последнего запуска</span>
+                                @else
+                                    <span class="signal signal-ok">Завершён</span>
+                                    <span class="metrics">Проверено {{ $run->seen }}, обновлено {{ $run->updated }},
+                                        пропущено {{ $run->skipped }}, скрыто {{ $run->hidden }}</span>
+                                @endif
+                                @if ($success)
+                                    <time datetime="{{ $success->toIso8601String() }}">
+                                        Последний успех {{ $success->utc()->format('d.m.Y H:i:s') }} UTC
+                                    </time>
+                                @endif
                             @endif
-                            @if ($success)
-                                <time datetime="{{ $success->toIso8601String() }}">
-                                    Последний успех {{ $success->utc()->format('d.m.Y H:i:s') }} UTC
-                                </time>
-                            @endif
-                        @endif
-                    </dd>
-                </div>
-            @endforeach
-        </dl>
+                        </dd>
+                    </div>
+                @endforeach
+            </dl>
+        @endif
     @endif
     <a class="d-inline-flex py-2" href="{{ route('articles.index') }}">В каталог статей</a>
 </x-layout>

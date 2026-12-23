@@ -2,27 +2,67 @@
 
 namespace App\Services\Notion;
 
+use App\Models\NotionConnection;
 use Carbon\CarbonImmutable;
 use Generator;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
+use SensitiveParameter;
 
 final class NotionClient
 {
     private const API = 'https://api.notion.com/v1';
 
-    public function __construct(private readonly NotionRateLimiter $limiter) {}
+    private ?NotionConnection $connection = null;
+
+    public function __construct(
+        private readonly NotionRateLimiter $limiter,
+        private readonly NotionOAuth $oauth,
+    ) {}
+
+    /** Bind requests to the authorization that supplied the data source. */
+    public function forConnection(NotionConnection $connection): self
+    {
+        $client = clone $this;
+        $client->connection = $connection;
+
+        return $client;
+    }
+
+    /** @return Generator<int, array{id: string, name: string}> Read selectable data sources. */
+    public function dataSources(): Generator
+    {
+        foreach ($this->paginate('POST', '/search', ['filter' => ['property' => 'object', 'value' => 'data_source']]) as $source) {
+            if ($this->usableSource($source)) {
+                yield $this->sourceSummary($source);
+            }
+        }
+    }
+
+    /** @return array{id: string, name: string} Independently validate a selection. */
+    public function dataSource(string $id): array
+    {
+        $source = $this->request('GET', '/data_sources/'.rawurlencode($id), []);
+
+        if (! $this->usableSource($source) || strcasecmp($source['id'], $id) !== 0) {
+            throw new NotionException('invalid_data_source');
+        }
+
+        return $this->sourceSummary($source);
+    }
 
     /**
      * Read active pages including drafts so a cleared checkbox can unpublish an article.
      *
      * @return Generator<int, array<string, mixed>>
      */
-    public function pages(int $pageSize = 100, ?CarbonImmutable $editedSince = null): Generator
+    public function pages(int $pageSize = 100, ?CarbonImmutable $editedSince = null, ?string $sourceId = null): Generator
     {
-        $source = config('services.notion.data_source_id');
+        $source = $this->connection === null ? config('services.notion.data_source_id') : $sourceId;
 
         if (! is_string($source) || blank($source)) {
             throw new NotionException('not_configured');
@@ -84,6 +124,21 @@ final class NotionClient
         return $block;
     }
 
+    private function usableSource(array $source): bool
+    {
+        return ($source['object'] ?? null) === 'data_source' && Str::isUuid($source['id'] ?? null)
+            && ! ($source['in_trash'] ?? false) && ! ($source['is_archived'] ?? false)
+            && ($source['properties']['Published']['type'] ?? null) === 'checkbox'
+            && collect($source['properties'])->contains(fn ($property) => ($property['type'] ?? null) === 'title');
+    }
+
+    private function sourceSummary(array $source): array
+    {
+        $title = collect($source['title'] ?? [])->pluck('plain_text')->implode('');
+
+        return ['id' => strtolower($source['id']), 'name' => filled($title) ? $title : $source['id']];
+    }
+
     /** @return Generator<int, array<string, mixed>> */
     private function paginate(string $method, string $path, array $parameters): Generator
     {
@@ -129,38 +184,65 @@ final class NotionClient
     /** @return array<string, mixed> */
     private function request(string $method, string $path, array $parameters): array
     {
-        $token = config('services.notion.token');
+        $connection = $this->connection;
+        $token = $connection === null
+            ? (NotionSettings::usesOAuth() ? null : config('services.notion.token'))
+            : $this->oauth->accessToken($connection);
 
         if (! is_string($token) || blank($token)) {
             throw new NotionException('not_configured');
         }
 
-        return $this->limiter->run(fn () => $this->send($method, $path, $parameters));
+        $response = $this->limitedRequest($method, $path, $parameters, $token);
+        if ($connection !== null && $response->unauthorized()) {
+            $token = $this->oauth->accessToken($connection, $token);
+            $response = $this->limitedRequest($method, $path, $parameters, $token);
+
+            if ($response->unauthorized()) {
+                $this->oauth->reject($connection, $token);
+
+                throw new NotionException('oauth_reauthorize');
+            }
+        }
+
+        return $this->data($response);
+    }
+
+    private function limitedRequest(
+        string $method,
+        string $path,
+        array $parameters,
+        #[SensitiveParameter] string $token,
+    ): Response {
+        return $this->limiter->run(function () use ($method, $path, $parameters, $token) {
+            try {
+                $response = Http::asJson()->acceptJson()
+                    ->withToken($token)
+                    ->withHeader('Notion-Version', config('services.notion.version'))
+                    ->withOptions(['proxy' => (string) config('services.notion.proxy')])
+                    ->withoutRedirecting()->connectTimeout(3)->timeout(10)
+                    ->send($method, self::API.$path, [$method === 'POST' ? 'json' : 'query' => $parameters]);
+            } catch (ConnectionException|GuzzleException) {
+                throw new NotionException('connection_failed', retryable: true);
+            }
+
+            if (in_array($response->status(), [429, 529], true)
+                && $response->json('additional_data.rate_limit_reason') !== 'public_api_request_blocked') {
+                $seconds = $response->header('Retry-After') ?: $response->json('additional_data.retry_after', 10);
+
+                throw NotionException::throttled((int) $seconds);
+            }
+
+            return $response;
+        }, $this->connection?->bot_id);
     }
 
     /** @return array<string, mixed> */
-    private function send(string $method, string $path, array $parameters): array
+    private function data(Response $response): array
     {
-        try {
-            $response = Http::asJson()->acceptJson()
-                ->withToken(config('services.notion.token'))
-                ->withHeader('Notion-Version', config('services.notion.version'))
-                ->withOptions(['proxy' => (string) config('services.notion.proxy')])
-                ->withoutRedirecting()->connectTimeout(3)->timeout(10)
-                ->send($method, self::API.$path, [$method === 'POST' ? 'json' : 'query' => $parameters]);
-        } catch (ConnectionException|GuzzleException) {
-            throw new NotionException('connection_failed', retryable: true);
-        }
-
         if ($response->unauthorized() || $response->forbidden()
             || ($response->status() === 429 && $response->json('additional_data.rate_limit_reason') === 'public_api_request_blocked')) {
             throw new NotionException('access_denied');
-        }
-
-        if (in_array($response->status(), [429, 529], true)) {
-            $seconds = $response->header('Retry-After') ?: $response->json('additional_data.retry_after', 10);
-
-            throw NotionException::throttled((int) $seconds);
         }
 
         if (! $response->ok()) {
