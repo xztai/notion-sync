@@ -10,7 +10,7 @@ servers:
 security: []
 tags:
   - name: Статьи
-    description: Доступ без авторизации к опубликованным материалам.
+    description: Публичный каталог и личные статьи Notion в сессии портала.
   - name: GitHub
     description: Постановка импорта в очередь при обновлении основной ветки.
 paths:
@@ -23,6 +23,7 @@ paths:
         Поиск по заголовку и тексту с учётом русских словоформ.
         Результаты сортируются по убыванию релевантности, затем ID.
         Без запроса каталог упорядочен по убыванию ID.
+        В режиме OAuth личные статьи Notion видны только в сессии их владельца.
       parameters:
         - name: q
           in: query
@@ -100,6 +101,7 @@ paths:
       operationId: getArticle
       tags: [Статьи]
       summary: Открыть статью по локальному ID
+      description: Для личной статьи Notion нужна сессия владельца на портале.
       parameters:
         - name: id
           in: path
@@ -145,7 +147,7 @@ paths:
                       alt: Экран
                       children: []
         '404':
-          description: Статья отсутствует или скрыта.
+          description: Статья отсутствует, скрыта или недоступна в этой сессии.
           content:
             application/json:
               schema:

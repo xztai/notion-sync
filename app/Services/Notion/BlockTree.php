@@ -16,12 +16,12 @@ final class BlockTree
      * @param  Closure(array): ?array  $normalize
      * @return list<array<string, mixed>>
      */
-    public function read(string $pageId, Closure $normalize): array
+    public function read(string $pageId, Closure $normalize, ?NotionClient $client = null): array
     {
-        return $this->walk($pageId, $normalize, []);
+        return $this->walk($pageId, $normalize, [], $client ?? $this->client);
     }
 
-    private function walk(string $parent, Closure $normalize, array $path): array
+    private function walk(string $parent, Closure $normalize, array $path, NotionClient $client): array
     {
         if (count($path) >= self::MAX_DEPTH) {
             throw new NotionException('block_depth_exceeded');
@@ -30,7 +30,7 @@ final class BlockTree
         $path[$parent] = true;
         $nodes = [];
 
-        foreach ($this->client->children($parent) as $block) {
+        foreach ($client->children($parent) as $block) {
             if (($block['in_trash'] ?? false)
                 || in_array($block['type'], ['child_page', 'child_database', 'link_to_page'], true)) {
                 continue;
@@ -41,7 +41,7 @@ final class BlockTree
             }
 
             $node = $normalize($block);
-            $children = $block['has_children'] ? $this->walk($block['id'], $normalize, $path) : [];
+            $children = $block['has_children'] ? $this->walk($block['id'], $normalize, $path, $client) : [];
 
             if ($node === null) {
                 array_push($nodes, ...$children);

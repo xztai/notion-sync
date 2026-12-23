@@ -44,7 +44,7 @@ final class ArticleBuilder
      * @param  Closure(array): string  $storeImage
      * @return array{blocks: list<array<string, mixed>>, body_text: string}
      */
-    public function content(string $pageId, Closure $storeImage): array
+    public function content(string $pageId, Closure $storeImage, ?NotionClient $client = null): array
     {
         $lines = [];
         $blocks = $this->tree->read($pageId, function (array $block) use (&$lines, $storeImage) {
@@ -71,7 +71,7 @@ final class ArticleBuilder
             return $kind === 'image'
                 ? ['type' => $kind, 'alt' => $text, 'key' => $storeImage($block)]
                 : ['type' => $kind, 'text' => $text];
-        });
+        }, $client);
 
         return ['blocks' => $blocks, 'body_text' => implode("\n", $lines)];
     }
