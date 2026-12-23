@@ -12,4 +12,5 @@ Route::middleware([EncryptCookies::class, StartPortalSession::class, PreventNoti
     Route::get('/v1/articles/{id}', [ArticleController::class, 'show'])->whereNumber('id')->name('api.articles.show');
 });
 
-Route::post('/webhooks/github', GitHubWebhookController::class);
+Route::post('/webhooks/github/{webhookId}', GitHubWebhookController::class)
+    ->whereUuid('webhookId')->name('github.webhook');

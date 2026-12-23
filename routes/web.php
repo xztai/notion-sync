@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\ArticleController;
 use App\Http\Controllers\GitHubConnectionController;
+use App\Http\Controllers\GitHubSyncController;
 use App\Http\Controllers\MediaController;
 use App\Http\Controllers\NotionController;
 use App\Http\Middleware\PreventNotionCaching;
@@ -25,4 +26,5 @@ Route::middleware(PreventNotionCaching::class)->group(function () {
 
     Route::get('/github', [GitHubConnectionController::class, 'index'])->name('github.index');
     Route::post('/github', [GitHubConnectionController::class, 'save'])->name('github.save');
+    Route::post('/github/sync', GitHubSyncController::class)->name('github.sync');
 });

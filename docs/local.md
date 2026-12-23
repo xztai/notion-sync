@@ -60,7 +60,7 @@ docker compose exec db createdb -U knowledge knowledge_test
 ```bash
 docker compose run --rm --interactive=false -T -e APP_ENV=testing -e DB_DATABASE=knowledge_test \
   -e CACHE_STORE=array -e SESSION_DRIVER=array -e QUEUE_CONNECTION=sync \
-  -e NOTION_TOKEN= -e NOTION_DATA_SOURCE_ID= -e GITHUB_TOKEN= -e GITHUB_WEBHOOK_SECRET= \
+  -e NOTION_TOKEN= -e NOTION_DATA_SOURCE_ID= \
   -v "$PWD/.env.example:/var/www/html/.env:ro" app php artisan test
 docker compose run --rm --interactive=false -T --no-deps app vendor/bin/pint --test
 ```

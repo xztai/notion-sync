@@ -3,33 +3,37 @@
 namespace Tests\Feature\GitHub;
 
 use App\Jobs\GitHub\SyncGuide;
+use App\Models\GitHubConnection;
+use App\Services\Notion\NotionSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class WebhookTest extends TestCase
 {
+    use CreatesGitHubConnections;
     use RefreshDatabase;
 
     private const DELIVERY = '301978b0-a6c1-11ee-bd82-3944ebb36914';
 
-    private const PUSH = '{"repository":{"full_name":"example/manual"}, "ref":"refs/heads/main"}';
+    private const PUSH = '{"repository":{"full_name":"Example/Manual_Repo"}, "ref":"refs/heads/main"}';
 
-    private string $secret;
+    private GitHubConnection $connection;
 
     protected function setUp(): void
     {
         parent::setUp();
 
         Http::preventStrayRequests();
-        $this->secret = bin2hex(random_bytes(24));
+        $this->connection = $this->githubConnection(['access_token' => Str::random(48)]);
         config([
-            'github.repo' => 'example/manual',
-            'github.webhook_secret' => $this->secret,
             'queue.connections.database.after_commit' => true,
+            'services.notion.client_id' => 'test-client-id',
+            'services.notion.client_secret' => 'test-client-secret',
         ]);
     }
 
@@ -37,16 +41,19 @@ class WebhookTest extends TestCase
     {
         $this->send()->assertAccepted()->assertExactJson(['status' => 'queued']);
         $this->send()->assertOk()->assertExactJson(['status' => 'duplicate']);
-        $delivery = DB::table('webhook_deliveries')->sole();
+        $delivery = DB::table('github_webhook_deliveries')->sole();
         $this->assertSame(self::DELIVERY, $delivery->delivery_id);
-        $this->assertSame('github', $delivery->provider);
-        $this->assertSame('push', $delivery->event_type);
+        $this->assertSame($this->connection->id, $delivery->github_connection_id);
 
         $job = DB::table('jobs')->sole();
         $this->assertSame(SyncGuide::class, json_decode($job->payload, true)['displayName']);
-        $this->assertStringNotContainsString($this->secret, $job->payload);
-        $this->assertStringNotContainsString('example/manual', $job->payload);
-        $this->send(delivery: 'c5918c15-d183-4d86-bc4c-686131acaa72')->assertAccepted();
+        $this->assertStringNotContainsString($this->connection->webhook_secret, $job->payload);
+        $this->assertStringNotContainsString($this->connection->access_token, $job->payload);
+        $this->assertStringNotContainsString($this->connection->repository, $job->payload);
+        $other = $this->githubConnection();
+        $this->send(connection: $other, signature: $this->signature(self::PUSH))->assertForbidden();
+        $this->send(connection: $other)->assertAccepted();
+        $this->assertDatabaseCount('github_webhook_deliveries', 2);
         $this->assertDatabaseCount('jobs', 2);
         Http::assertNothingSent();
     }
@@ -59,20 +66,25 @@ class WebhookTest extends TestCase
         $this->send(body: '{', signature: 'sha256=incorrect')->assertForbidden();
         $this->send(event: 'ping', signature: 'invalid')->assertForbidden();
 
-        config(['github.webhook_secret' => '']);
         $this->send(signature: 'sha256='.hash_hmac('sha256', self::PUSH, ''))->assertForbidden();
-        $this->assertDatabaseCount('webhook_deliveries', 0);
+        $this->send(webhookId: (string) Str::uuid())->assertForbidden();
+        $this->postJson('/api/webhooks/github')->assertNotFound();
+        $this->assertDatabaseCount('github_webhook_deliveries', 0);
         $this->assertDatabaseCount('jobs', 0);
     }
 
     public function test_ping_and_irrelevant_events_do_not_consume_a_delivery_id(): void
     {
-        $this->send(event: 'ping', body: '{}', delivery: '')->assertOk()->assertExactJson(['status' => 'ok']);
+        $this->send(event: 'ping', body: '{"repository":{"full_name":"Other/Repo"}}')->assertNoContent();
+        $this->assertNull($this->connection->fresh()->last_ping_at);
+        $this->send(event: 'ping', body: '{"repository":{"full_name":"Example/Manual_Repo"}}', delivery: '')
+            ->assertOk()->assertExactJson(['status' => 'ok']);
+        $this->assertNotNull($this->connection->fresh()->last_ping_at);
         $this->send(event: 'issues')->assertNoContent();
         $this->send(body: str_replace('main', 'topic', self::PUSH))->assertNoContent();
-        $this->send(body: str_replace('example/manual', 'other/manual', self::PUSH))->assertNoContent();
+        $this->send(body: str_replace('Example/Manual_Repo', 'other/manual', self::PUSH))->assertNoContent();
 
-        $this->assertDatabaseCount('webhook_deliveries', 0);
+        $this->assertDatabaseCount('github_webhook_deliveries', 0);
         $this->assertDatabaseCount('jobs', 0);
     }
 
@@ -80,7 +92,7 @@ class WebhookTest extends TestCase
     public function test_a_signed_push_requires_a_delivery_id_repository_and_ref(string $delivery, string $body): void
     {
         $this->send(body: $body, delivery: $delivery)->assertUnprocessable()->assertJsonStructure(['message']);
-        $this->assertDatabaseCount('webhook_deliveries', 0);
+        $this->assertDatabaseCount('github_webhook_deliveries', 0);
         $this->assertDatabaseCount('jobs', 0);
     }
 
@@ -103,10 +115,25 @@ class WebhookTest extends TestCase
             ->assertServiceUnavailable()
             ->assertJsonStructure(['message'])
             ->assertDontSee('missing_queue_table')
-            ->assertDontSee($this->secret);
+            ->assertDontSee($this->connection->webhook_secret);
 
-        $this->assertDatabaseCount('webhook_deliveries', 0);
+        $this->assertDatabaseCount('github_webhook_deliveries', 0);
         $this->assertDatabaseCount('jobs', 0);
+    }
+
+    public function test_manual_sync_uses_only_the_signed_in_connection(): void
+    {
+        $other = $this->githubConnection();
+        $this->post('/github/sync')->assertForbidden();
+        $this->assertDatabaseCount('jobs', 0);
+
+        $this->withSession([NotionSettings::SESSION_CONNECTION => $this->connection->notion_connection_id])
+            ->post('/github/sync', ['connectionId' => $other->id])->assertRedirectToRoute('github.index');
+
+        $payload = json_decode(DB::table('jobs')->sole()->payload, true, flags: JSON_THROW_ON_ERROR);
+        $job = unserialize($payload['data']['command'], ['allowed_classes' => [SyncGuide::class]]);
+        $this->assertSame($this->connection->id, $job->connectionId);
+        $this->assertSame($this->connection->generation, $job->generation);
     }
 
     private function send(
@@ -115,19 +142,22 @@ class WebhookTest extends TestCase
         string $delivery = self::DELIVERY,
         ?string $signature = null,
         bool $https = true,
+        ?GitHubConnection $connection = null,
+        ?string $webhookId = null,
     ): TestResponse {
-        $url = ($https ? 'https' : 'http').'://localhost/api/webhooks/github';
+        $connection ??= $this->connection;
+        $url = ($https ? 'https' : 'http').'://localhost/api/webhooks/github/'.($webhookId ?? $connection->webhook_id);
 
         return $this->call('POST', $url, server: [
             'CONTENT_TYPE' => 'application/json',
             'HTTP_X_GITHUB_EVENT' => $event,
             'HTTP_X_GITHUB_DELIVERY' => $delivery,
-            'HTTP_X_HUB_SIGNATURE_256' => $signature ?? $this->signature($body),
+            'HTTP_X_HUB_SIGNATURE_256' => $signature ?? $this->signature($body, $connection),
         ], content: $body);
     }
 
-    private function signature(string $body): string
+    private function signature(string $body, ?GitHubConnection $connection = null): string
     {
-        return 'sha256='.hash_hmac('sha256', $body, $this->secret);
+        return 'sha256='.hash_hmac('sha256', $body, ($connection ?? $this->connection)->webhook_secret);
     }
 }

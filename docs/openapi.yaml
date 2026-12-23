@@ -154,17 +154,23 @@ paths:
                 $ref: '#/components/schemas/Error'
               example:
                 message: Статья не найдена.
-  /api/webhooks/github:
+  /api/webhooks/github/{webhookId}:
     post:
       operationId: receiveGitHubEvent
       tags: [GitHub]
       summary: Подтвердить ping или поставить импорт по push
       description: >
-        GitHub отправляет JSON по HTTPS. Для push обязательны идентификатор доставки,
-        repository.full_name и ref. Импорт читает актуальную версию kb/guide.md из main.
+        GitHub отправляет JSON по HTTPS. Подпись проверяется секретом подключения.
+        Для ping и push нужен repository.full_name. Для push также обязательны идентификатор
+        доставки и ref. Импорт читает Markdown-файлы из kb/ в ветке подключения.
       security:
         - GitHubSignature: []
       parameters:
+        - name: webhookId
+          in: path
+          required: true
+          description: UUID вебхука со страницы подключения GitHub.
+          schema: {type: string, format: uuid}
         - name: X-GitHub-Event
           in: header
           required: true
@@ -173,7 +179,7 @@ paths:
           example: push
         - name: X-GitHub-Delivery
           in: header
-          description: Для push обязателен UUID. При повторной доставке сохраняется исходное значение.
+          description: Для push обязателен UUID. Повторная доставка распознаётся в пределах подключения.
           schema: {type: string, format: uuid}
           example: 301978b0-a6c1-11ee-bd82-3944ebb36914
       requestBody:
@@ -188,10 +194,11 @@ paths:
             examples:
               push:
                 value:
-                  repository: {full_name: xztai/notion-sync}
+                  repository: {full_name: example/knowledge}
                   ref: refs/heads/main
               ping:
                 value:
+                  repository: {full_name: example/knowledge}
                   zen: Пробная доставка
       responses:
         '200':
@@ -223,15 +230,17 @@ paths:
         '204':
           description: Другое событие, репозиторий или ветка. Ответ без тела.
         '403':
-          description: Нет HTTPS, секрета или корректной подписи.
+          description: Нет HTTPS, подключения или корректной подписи.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
               example:
                 message: Доступ запрещён.
+        '404':
+          description: UUID вебхука имеет некорректный формат.
         '422':
-          description: Некорректный JSON или отсутствуют обязательные поля push.
+          description: Некорректный JSON или отсутствуют обязательные поля события.
           content:
             application/json:
               schema:

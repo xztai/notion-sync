@@ -61,9 +61,9 @@ final class NotionIsolationTest extends TestCase
         $detail = "/articles/{$article->id}";
         $api = '/api/v1'.$detail;
 
-        $this->get('/')->assertOk()->assertSee('Общий GitHub')->assertSee('Общий пример')
+        $this->get('/')->assertOk()->assertDontSee('Общий GitHub')->assertSee('Общий пример')
             ->assertDontSee('Общий Notion')->assertDontSee('Секрет');
-        $this->getJson('/api/v1/articles')->assertOk()->assertJsonPath('meta.total', 2);
+        $this->getJson('/api/v1/articles')->assertOk()->assertJsonPath('meta.total', 1);
         $this->get($detail)->assertNotFound()->assertHeader('Cache-Control', 'no-store, private');
         $this->getJson($api)->assertNotFound();
         $this->get($media)->assertNotFound();
@@ -90,7 +90,7 @@ final class NotionIsolationTest extends TestCase
         $this->get($media)->assertNotFound();
 
         config(['services.notion.client_secret' => null]);
-        $this->get('/')->assertOk()->assertSee('Общий GitHub')->assertDontSee('Общий Notion');
+        $this->get('/')->assertOk()->assertDontSee('Общий GitHub')->assertDontSee('Общий Notion');
         $this->getJson('/api/v1/articles/'.$legacy->id)->assertNotFound();
         config(['services.notion.client_id' => null]);
         $this->getJson('/api/v1/articles/'.$legacy->id)->assertOk();
