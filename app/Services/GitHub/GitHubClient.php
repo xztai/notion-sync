@@ -2,6 +2,7 @@
 
 namespace App\Services\GitHub;
 
+use App\Models\GitHubConnection;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -10,7 +11,7 @@ use Traversable;
 
 final class GitHubClient
 {
-    public const DIRECTORY = 'kb';
+    private const DIRECTORY = 'kb';
 
     private const MAX_BYTES = 100 * 1024;
 
@@ -22,41 +23,24 @@ final class GitHubClient
         '160000' => 'commit',
     ];
 
-    /** Return the configured repository after checking its URL path. */
-    public function repository(): string
-    {
-        $repo = config('github.repo');
-        if (! is_string($repo) || ! preg_match('#\A[a-z0-9-]{1,39}/[a-z0-9_.-]{1,100}\z#i', $repo)
-            || in_array(explode('/', $repo)[1], ['.', '..'], true)) {
-            throw new GitHubException('not_configured');
-        }
-
-        return $repo;
-    }
-
     /** @return Traversable<string, array{sha: string, size: int}> */
-    public function markdownFiles(string $repo): Traversable
+    public function markdownFiles(GitHubConnection $connection): Traversable
     {
-        $branch = config('github.branch');
-        if (! is_string($branch) || $branch === '') {
-            throw new GitHubException('not_configured');
-        }
-
-        $root = $this->tree($repo, 'heads/'.$branch);
+        $root = $this->tree($connection, 'heads/'.$connection->branch);
         $directory = $root[self::DIRECTORY] ?? null;
         if ($directory?->type === 'tree') {
-            yield from $this->markdownInTree($repo, $directory->sha, self::DIRECTORY.'/');
+            yield from $this->markdownInTree($connection, $directory->sha, self::DIRECTORY.'/');
         }
     }
 
     /** Read a verified Git blob. A binary file has no text to publish. */
-    public function markdownText(string $repo, string $sha, int $size): ?string
+    public function markdownText(GitHubConnection $connection, string $sha, int $size): ?string
     {
         if ($size > self::MAX_BYTES) {
             throw new GitHubException('file_too_large');
         }
 
-        $blob = $this->get($repo, 'blobs/'.$sha)->object();
+        $blob = $this->get($connection, 'blobs/'.$sha)->object();
         if (($blob->encoding ?? null) !== 'base64' || ! is_string($blob->content ?? null)
             || ! is_string($blob->sha ?? null) || ! is_int($blob->size ?? null)) {
             throw new GitHubException('invalid_file');
@@ -81,12 +65,12 @@ final class GitHubClient
     }
 
     /** @return Traversable<string, array{sha: string, size: int}> */
-    private function markdownInTree(string $repo, string $sha, string $prefix): Traversable
+    private function markdownInTree(GitHubConnection $connection, string $sha, string $prefix): Traversable
     {
-        foreach ($this->tree($repo, $sha) as $entry) {
+        foreach ($this->tree($connection, $sha) as $entry) {
             $path = $prefix.$entry->path;
             if ($entry->type === 'tree') {
-                yield from $this->markdownInTree($repo, $entry->sha, $path.'/');
+                yield from $this->markdownInTree($connection, $entry->sha, $path.'/');
             } elseif (in_array($entry->mode, ['100644', '100755'], true) && preg_match('/\.(md|markdown)\z/i', $path)) {
                 if (! is_int($entry->size ?? null) || $entry->size < 0) {
                     throw new GitHubException('invalid_tree');
@@ -98,9 +82,9 @@ final class GitHubClient
     }
 
     /** @return array<array-key, object> */
-    private function tree(string $repo, string $ref): array
+    private function tree(GitHubConnection $connection, string $ref): array
     {
-        $tree = $this->get($repo, 'trees/'.rawurlencode($ref))->object();
+        $tree = $this->get($connection, 'trees/'.rawurlencode($ref))->object();
         if (($tree->truncated ?? null) !== false || ! is_array($tree->tree ?? null)
             || ! $this->isSha($tree->sha ?? null)
             || (! str_starts_with($ref, 'heads/') && $tree->sha !== $ref)) {
@@ -129,14 +113,20 @@ final class GitHubClient
         return is_string($value) && preg_match('/\A[0-9a-f]{40}\z/', $value) === 1;
     }
 
-    private function get(string $repo, string $object): Response
+    private function get(GitHubConnection $connection, string $object): Response
     {
+        $repo = $connection->repository;
+        if (! is_string($repo) || ! preg_match('#\A[a-z0-9-]{1,39}/[a-z0-9_.-]{1,100}\z#i', $repo)
+            || in_array(explode('/', $repo)[1], ['.', '..'], true)) {
+            throw new GitHubException('not_configured');
+        }
+
         $request = Http::accept('application/vnd.github+json')
             ->withUserAgent('notion-sync')
             ->withOptions(['proxy' => (string) config('github.proxy')])
             ->withoutRedirecting()->connectTimeout(3)->timeout(10);
 
-        if (filled($token = config('github.token'))) {
+        if (filled($token = $connection->access_token)) {
             $request->withToken($token);
         }
 

@@ -3,6 +3,7 @@
 namespace App\Services\GitHub;
 
 use App\Models\Article;
+use App\Models\GitHubConnection;
 use App\Models\SyncRun;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
@@ -15,26 +16,39 @@ final readonly class DirectoryImporter
     public function __construct(private GitHubClient $client) {}
 
     /** Reconcile the directory only after reading a complete snapshot. */
-    public function run(int $attempt): void
+    public function run(int $connectionId, int $generation, int $attempt): void
     {
-        $run = SyncRun::start('github', 'directory', CarbonImmutable::now('UTC'));
+        $context = DB::transaction(function () use ($connectionId, $generation) {
+            $connection = $this->lockConnection($connectionId, $generation);
+            if ($connection === null) {
+                return null;
+            }
+
+            $run = SyncRun::start('github', 'directory', CarbonImmutable::now('UTC'),
+                githubConnectionId: $connectionId, githubGeneration: $generation);
+
+            return [$connection, $run];
+        });
+        if ($context === null) {
+            return;
+        }
+
+        [$connection, $run] = $context;
 
         try {
-            $repo = $this->client->repository();
             $stored = Article::where('source', 'github')
-                ->where(fn ($query) => $query
-                    ->whereRaw('starts_with(external_id, ?)', [$repo.':'.GitHubClient::DIRECTORY.'/'])
-                    ->orWhereRaw('starts_with(external_id, ?)', [$repo.':sha256:']))
-                ->get(['id', 'external_id', 'revision', 'published'])
+                ->where('github_connection_id', $connectionId)
+                ->whereRaw('starts_with(external_id, ?)', [$connection->repository.':'])
+                ->get(['id', 'external_id', 'revision', 'published', 'github_generation'])
                 ->keyBy('external_id');
 
             $changed = [];
-            foreach ($this->client->markdownFiles($repo) as $path => $file) {
+            foreach ($this->client->markdownFiles($connection) as $path => $file) {
                 $run->seen++;
-                $key = $this->externalId($repo, $path);
+                $key = $this->externalId($connection->repository, $path);
                 $article = $stored->get($key) ?? new Article(['source' => 'github', 'external_id' => $key]);
                 if ($article->revision !== $file['sha']) {
-                    $text = $this->client->markdownText($repo, $file['sha'], $file['size']);
+                    $text = $this->client->markdownText($connection, $file['sha'], $file['size']);
                     if ($text === null) {
                         continue;
                     }
@@ -47,20 +61,32 @@ final readonly class DirectoryImporter
 
                 $stored->forget($key);
                 $article->published = true;
+                $article->github_generation = $generation;
                 if ($article->isDirty()) {
+                    if (! $article->exists) {
+                        $article->github_connection_id = $connectionId;
+                    }
                     $changed[] = $article;
                 } else {
                     $run->skipped++;
                 }
             }
 
-            DB::transaction(function () use ($changed, $stored, $run) {
+            DB::transaction(function () use ($changed, $stored, $run, $connectionId, $generation) {
+                // Settings can change while HTTP requests are in flight.
+                if ($this->lockConnection($connectionId, $generation) === null) {
+                    $run->finish('connection_changed');
+
+                    return;
+                }
+
                 foreach ($changed as $article) {
                     $article->save();
                 }
 
                 $run->updated = count($changed);
-                $run->hidden = Article::where('published', true)->whereIntegerInRaw('id', $stored->modelKeys())
+                $run->hidden = Article::where('published', true)->where('github_generation', $generation)
+                    ->whereIntegerInRaw('id', $stored->modelKeys())
                     ->update(['published' => false]);
                 $run->finish();
             });
@@ -84,6 +110,11 @@ final readonly class DirectoryImporter
                 'hidden' => $run->hidden,
             ]);
         }
+    }
+
+    private function lockConnection(int $connectionId, int $generation): ?GitHubConnection
+    {
+        return GitHubConnection::whereKey($connectionId)->where('generation', $generation)->lockForUpdate()->first();
     }
 
     private function externalId(string $repo, string $path): string

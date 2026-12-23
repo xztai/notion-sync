@@ -1,9 +1,6 @@
 <?php
 
 return [
-    'repo' => env('GITHUB_REPO', 'xztai/notion-sync'),
-    'branch' => 'main',
-    'token' => env('GITHUB_TOKEN'),
+    'legacy_enabled' => false,
     'proxy' => env('GITHUB_PROXY'),
-    'webhook_secret' => env('GITHUB_WEBHOOK_SECRET'),
 ];

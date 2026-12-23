@@ -4,9 +4,11 @@ namespace Tests\Feature\GitHub;
 
 use App\Jobs\GitHub\SyncGuide;
 use App\Models\Article;
+use App\Models\GitHubConnection;
 use App\Models\SyncRun;
 use App\Services\GitHub\DirectoryImporter;
 use App\Services\GitHub\GitHubException;
+use App\Services\Notion\NotionSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
@@ -16,6 +18,7 @@ use Tests\TestCase;
 
 class DirectoryImportTest extends TestCase
 {
+    use CreatesGitHubConnections;
     use RefreshDatabase;
 
     private const API = 'https://api.github.com/repos/example/manual_repo/git/';
@@ -24,18 +27,26 @@ class DirectoryImportTest extends TestCase
 
     private const GUIDE = 'example/manual_repo:kb/guide.md';
 
+    private GitHubConnection $connection;
+
     protected function setUp(): void
     {
         parent::setUp();
 
         Http::preventStrayRequests();
-        config(['github.repo' => 'example/manual_repo', 'github.token' => null, 'github.proxy' => null]);
+        config([
+            'github.proxy' => null,
+            'services.notion.client_id' => 'test-client-id',
+            'services.notion.client_secret' => 'test-client-secret',
+        ]);
+        $this->connection = $this->githubConnection();
     }
 
     public function test_a_manual_import_queues_the_same_job_without_making_an_http_call(): void
     {
         Http::fake();
-        $this->artisan('kb:github')->assertSuccessful();
+        $this->artisan('kb:github', ['webhookId' => 'unknown'])->assertFailed();
+        $this->artisan('kb:github', ['webhookId' => $this->connection->webhook_id])->assertSuccessful();
         Http::assertNothingSent();
 
         $job = DB::table('jobs')->sole();
@@ -45,6 +56,7 @@ class DirectoryImportTest extends TestCase
 
     public function test_imports_nested_markdown_and_updates_only_changed_revisions(): void
     {
+        $this->withSession([NotionSettings::SESSION_CONNECTION => $this->connection->notion_connection_id]);
         $legacy = $this->savedArticle(self::GUIDE);
         $first = $this->blob("# Карта\r\n\r\nПроверьте компас.\r\n");
         $second = $this->blob("# Карта\n\nОриентир\n\n<script>Откройте карту</script>");
@@ -78,7 +90,7 @@ class DirectoryImportTest extends TestCase
             self::API.'blobs/'.$empty['sha'] => Http::sequence()->push($empty),
         ]);
         $importer = app(DirectoryImporter::class);
-        $importer->run(1);
+        $importer->run($this->connection->id, 1, 1);
 
         $guide = $legacy->fresh();
         $this->assertSame($first['sha'], $guide->revision);
@@ -92,10 +104,10 @@ class DirectoryImportTest extends TestCase
         $this->get('/api/v1/articles?q=горизонт')->assertOk()->assertJsonPath('data.0.id', $nested->id);
 
         $this->travel(1)->minute();
-        $importer->run(1);
+        $importer->run($this->connection->id, 1, 1);
         $this->assertEquals($guide->updated_at, $legacy->fresh()->updated_at);
 
-        $importer->run(1);
+        $importer->run($this->connection->id, 1, 1);
         $this->assertSame($second['sha'], $legacy->fresh()->revision);
         $this->assertEquals($nested->updated_at, $nested->fresh()->updated_at);
         $this->get('/articles/'.$legacy->id)->assertOk()->assertSee('<script>Откройте карту</script>')->assertDontSee('<script>', false);
@@ -108,9 +120,10 @@ class DirectoryImportTest extends TestCase
 
     public function test_complete_snapshots_hide_only_missing_articles_in_the_folder_and_republish_the_same_rows(): void
     {
+        $this->withSession([NotionSettings::SESSION_CONNECTION => $this->connection->notion_connection_id]);
         $guide = $this->savedArticle(self::GUIDE);
-        $otherRepo = $this->savedArticle('example/manualXrepo:kb/guide.md');
-        $outside = $this->savedArticle('example/manual_repo:README.md');
+        $other = $this->githubConnection();
+        $samePathOtherOwner = $this->savedArticle(self::GUIDE, connection: $other);
         $notion = $this->savedArticle(self::GUIDE, 'notion');
         $name = str_repeat('a', 240).'.md';
         $file = $this->blob('Сохранённый файл');
@@ -125,24 +138,77 @@ class DirectoryImportTest extends TestCase
             self::API.'blobs/'.$file['sha'] => Http::sequence()->push($file),
         ]);
         $importer = app(DirectoryImporter::class);
-        $importer->run(1);
+        $importer->run($this->connection->id, 1, 1);
         $key = 'example/manual_repo:sha256:'.hash('sha256', 'kb/chapter/'.$name);
         $longPath = Article::where('external_id', $key)->sole();
         $this->assertFalse($guide->fresh()->published);
         $this->assertTrue($longPath->published);
 
-        $importer->run(1);
+        $importer->run($this->connection->id, 1, 1);
         $this->assertFalse($longPath->fresh()->published);
         $this->get('/api/v1/articles/'.$longPath->id)->assertNotFound();
 
-        $importer->run(1);
+        $importer->run($this->connection->id, 1, 1);
         $this->assertTrue($longPath->fresh()->published);
         $this->get('/api/v1/articles/'.$longPath->id)->assertOk();
-        $this->assertTrue($otherRepo->fresh()->published);
-        $this->assertTrue($outside->fresh()->published);
+        $this->get('/api/v1/articles/'.$samePathOtherOwner->id)->assertNotFound();
+        $this->assertTrue($samePathOtherOwner->fresh()->published);
         $this->assertTrue($notion->fresh()->published);
-        $this->assertDatabaseCount('articles', 5);
+        $this->assertDatabaseCount('articles', 4);
         $this->assertSame([1, 1, 0], SyncRun::orderBy('id')->pluck('hidden')->all());
+    }
+
+    public function test_stale_jobs_cannot_publish_after_the_connection_changes_mid_import(): void
+    {
+        $file = $this->blob('Старая ветка');
+        $folder = $this->tree($this->blobEntry('guide.md', $file));
+        Http::fake([
+            self::HEAD => $this->tree($this->treeEntry('kb', $folder)),
+            self::API.'trees/'.$folder['sha'] => $folder,
+            self::API.'blobs/'.$file['sha'] => function () use ($file) {
+                $this->connection->forceFill(['generation' => 2, 'branch' => 'topic'])->save();
+
+                return Http::response($file);
+            },
+        ]);
+        $job = new SyncGuide($this->connection->id, 1);
+        $job->handle(app(DirectoryImporter::class));
+        $job->handle(app(DirectoryImporter::class));
+
+        Http::assertSentCount(3);
+        $this->assertDatabaseCount('articles', 0);
+        $this->assertDatabaseCount('sync_runs', 1);
+        $this->assertDatabaseHas('sync_runs', [
+            'github_connection_id' => $this->connection->id,
+            'github_generation' => 1,
+            'error_code' => 'connection_changed',
+        ]);
+    }
+
+    public function test_new_branch_can_reuse_a_verified_revision_and_uses_its_own_token(): void
+    {
+        $token = 'test-contents-token';
+        $legacy = $this->savedArticle(self::GUIDE);
+        $file = $this->blob($legacy->body_text);
+        $legacy->revision = $file['sha'];
+        $legacy->save();
+        $this->connection->forceFill(['generation' => 2, 'branch' => 'docs/topic', 'access_token' => $token])->save();
+        $folder = $this->tree($this->blobEntry('guide.md', $file));
+        Http::fake([
+            self::API.'trees/heads%2Fdocs%2Ftopic' => $this->tree($this->treeEntry('kb', $folder)),
+            self::API.'trees/'.$folder['sha'] => $folder,
+        ]);
+
+        app(DirectoryImporter::class)->run($this->connection->id, 2, 1);
+
+        $this->assertDatabaseCount('articles', 1);
+        $this->assertSame(2, $legacy->fresh()->github_generation);
+        $this->assertSame($file['sha'], $legacy->fresh()->revision);
+        $this->assertSame($legacy->body_text, $legacy->fresh()->body_text);
+        Http::assertSentCount(2);
+        foreach (Http::recorded() as [$request]) {
+            $this->assertTrue($request->hasHeader('Authorization', 'Bearer '.$token));
+        }
     }
 
     #[DataProvider('badTrees')]
@@ -160,7 +226,7 @@ class DirectoryImportTest extends TestCase
             self::API.'trees/'.$badTree['sha'] => Http::response($response + $badTree, $status),
         ]);
 
-        $job = (new SyncGuide)->withFakeQueueInteractions();
+        $job = (new SyncGuide($this->connection->id, 1))->withFakeQueueInteractions();
         $job->handle(app(DirectoryImporter::class));
         $job->assertFailedWith(new GitHubException($reason))->assertNotReleased();
 
@@ -194,7 +260,7 @@ class DirectoryImportTest extends TestCase
             self::API.'blobs/'.$blob['sha'] => $change + $blob,
         ]);
 
-        $job = (new SyncGuide)->withFakeQueueInteractions();
+        $job = (new SyncGuide($this->connection->id, 1))->withFakeQueueInteractions();
         $job->handle(app(DirectoryImporter::class));
         $job->assertFailedWith(new GitHubException($reason))->assertNotReleased();
         $this->assertSame($legacy->body_text, $legacy->fresh()->body_text);
@@ -217,7 +283,7 @@ class DirectoryImportTest extends TestCase
         $legacy = $this->savedArticle(self::GUIDE);
         Http::fake([self::HEAD => Http::response('private-response', $status, $headers)]);
 
-        $job = (new SyncGuide)->withFakeQueueInteractions();
+        $job = (new SyncGuide($this->connection->id, 1))->withFakeQueueInteractions();
         $job->handle(app(DirectoryImporter::class));
 
         if ($delay === null) {
@@ -243,9 +309,9 @@ class DirectoryImportTest extends TestCase
         yield 'overload' => [529, 'rate_limited', 22, ['Retry-After' => 22]];
     }
 
-    private function savedArticle(string $externalId, string $source = 'github'): Article
+    private function savedArticle(string $externalId, string $source = 'github', ?GitHubConnection $connection = null): Article
     {
-        return Article::create([
+        $article = new Article([
             'source' => $source,
             'external_id' => $externalId,
             'title' => 'Сохранённая копия',
@@ -254,6 +320,14 @@ class DirectoryImportTest extends TestCase
             'revision' => str_repeat('f', 40),
             'published' => true,
         ]);
+        if ($source === 'github') {
+            $connection ??= $this->connection;
+            $article->github_connection_id = $connection->id;
+            $article->github_generation = $connection->generation;
+        }
+        $article->save();
+
+        return $article;
     }
 
     private function tree(array ...$entries): array
