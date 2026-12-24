@@ -1,0 +1,22 @@
+x-tunnel-env: &tunnel-env
+  APP_DEBUG: "false"
+  APP_URL: https://${DEPLOY_TUNNEL_HOST:?Set DEPLOY_TUNNEL_HOST}
+  NOTION_REDIRECT_URI: https://${DEPLOY_TUNNEL_HOST:?Set DEPLOY_TUNNEL_HOST}/auth/notion/callback
+  SESSION_DOMAIN: ""
+  SESSION_SECURE_COOKIE: "true"
+
+services:
+  app:
+    environment: *tunnel-env
+  worker:
+    environment: *tunnel-env
+  scheduler:
+    environment: *tunnel-env
+  caddy:
+    environment:
+      DEPLOY_TUNNEL_HOST: ${DEPLOY_TUNNEL_HOST:?Set DEPLOY_TUNNEL_HOST}
+    volumes:
+      - type: bind
+        source: ${DEPLOY_TUNNEL_CADDYFILE:?Set DEPLOY_TUNNEL_CADDYFILE}
+        target: /etc/caddy/Caddyfile
+        read_only: true
