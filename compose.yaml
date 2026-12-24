@@ -11,6 +11,8 @@ x-php: &php
   image: ${COMPOSE_PROJECT_NAME}-php
   pull_policy: never
   env_file: ${APP_ENV_FILE:-.env}
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
 
 x-background: &background
   <<: *php

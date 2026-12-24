@@ -13,11 +13,14 @@ import subprocess
 import sys
 import tempfile
 import time
-from contextlib import ExitStack
+from contextlib import ExitStack, suppress
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 CALLBACK = "/auth/notion/callback"
+SOCKS5_HOST = "127.0.0.1"
+SOCKS5_PORT = 10808
+SOCKS5_ADDRESS = f"{SOCKS5_HOST}:{SOCKS5_PORT}"
 TUNNEL_URL = re.compile(rb"\|\s+(https://[a-z0-9-]+\.trycloudflare\.com)\s+\|")
 SERVICES = ("app", "worker", "scheduler", "caddy")
 
@@ -75,6 +78,7 @@ def check_public_url(process, url):
     while process.poll() is None and time.monotonic() < deadline:
         check = subprocess.run(
             ["curl", "--silent", "--max-time", "4", "--output", "/dev/null",
+             "--proxy", f"socks5h://{SOCKS5_ADDRESS}", "--noproxy", "",
              "--write-out", "%{http_code}", url + "/up"],
             check=False, capture_output=True, text=True,
         )
@@ -102,9 +106,12 @@ def run_tunnel(compose, port):
             except OSError:
                 fail(f"Порт 127.0.0.1:{port} занят. Проверьте HTTP_PORT и проект Compose.")
 
+        # HTTP/2 keeps the tunnel transport on TCP for the SOCKS5 proxy.
         process = subprocess.Popen(
-            ["cloudflared", "tunnel", "--config", "/dev/null", "--no-autoupdate",
-             "--loglevel", "info", "--url", f"http://127.0.0.1:{port}"],
+            ["graftcp", "--socks5", SOCKS5_ADDRESS, "--select_proxy_mode", "only_socks5",
+             "--ignore-local", "cloudflared", "tunnel", "--protocol", "http2",
+             "--config", "/dev/null", "--no-autoupdate", "--loglevel", "info",
+             "--url", f"http://127.0.0.1:{port}"],
             stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
         )
         try:
@@ -116,7 +123,7 @@ def run_tunnel(compose, port):
             print(f"Портал: {url}\nNotion Redirect URI: {url}{CALLBACK}\n"
                   f"Настройки вебхука GitHub: {url}/github\n"
                   "Ctrl+C закроет туннель.", flush=True)
-            fail(f"cloudflared завершился с кодом {process.wait()}.")
+            fail(f"Туннель завершился с кодом {process.wait()}.")
         except (SystemExit, subprocess.CalledProcessError):
             size = os.fstat(log.fileno()).st_size
             tail = os.pread(log.fileno(), 4096, max(0, size - 4096))
@@ -125,7 +132,8 @@ def run_tunnel(compose, port):
             raise
         finally:
             if process.poll() is None:
-                process.terminate()
+                with suppress(ProcessLookupError):
+                    os.killpg(process.pid, signal.SIGINT)
                 try:
                     process.wait(timeout=8)
                 except subprocess.TimeoutExpired:
@@ -139,9 +147,14 @@ def deploy(compose, model, action, build):
         return
 
     if action == "tunnel":
-        for program in ("cloudflared", "curl"):
+        for program in ("graftcp", "cloudflared", "curl"):
             if not shutil.which(program):
                 fail(f"Установите {program} для запуска туннеля.")
+        try:
+            with socket.create_connection((SOCKS5_HOST, SOCKS5_PORT), timeout=3):
+                pass
+        except OSError:
+            fail(f"SOCKS5-прокси недоступен на {SOCKS5_ADDRESS}.")
     app = model["services"]["app"]
     if not app["environment"].get("APP_KEY"):
         fail("Заполните APP_KEY в файле окружения перед запуском.")

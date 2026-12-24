@@ -1,6 +1,7 @@
 x-tunnel-env: &tunnel-env
   APP_DEBUG: "false"
   APP_URL: https://${DEPLOY_TUNNEL_HOST:?Set DEPLOY_TUNNEL_HOST}
+  NOTION_PROXY: ${NOTION_PROXY:-socks5h://host.docker.internal:10808}
   NOTION_REDIRECT_URI: https://${DEPLOY_TUNNEL_HOST:?Set DEPLOY_TUNNEL_HOST}/auth/notion/callback
   SESSION_DOMAIN: ""
   SESSION_SECURE_COOKIE: "true"
