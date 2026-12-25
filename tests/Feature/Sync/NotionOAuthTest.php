@@ -206,9 +206,38 @@ final class NotionOAuthTest extends TestCase
         Http::assertSentCount(2);
     }
 
-    private function state(): string
+    public function test_github_setup_resumes_after_notion_login_without_a_data_source(): void
     {
-        $response = $this->get('/auth/notion')->assertRedirect()
+        Http::fake([self::API.'/oauth/token' => Http::response($this->grant())]);
+        $signIn = route('notion.index', ['for' => 'github']);
+        $authorize = route('notion.authorize', ['for' => 'github']);
+
+        $this->get('/github')->assertRedirect($signIn);
+        $this->get($signIn)->assertOk()
+            ->assertSeeInOrder([
+                'Подготовьте страницу в Notion',
+                'достаточно пустой страницы',
+                'Пример таблицы и настройка полей',
+                'Select pages',
+                'Allow access',
+                $authorize,
+            ])
+            ->assertSessionMissing('notion.oauth_state');
+        $state = $this->state($authorize);
+        $this->get('/auth/notion/callback?'.http_build_query(['state' => $state, 'error' => 'access_denied']))
+            ->assertRedirect($signIn)->assertSessionHas('notion.notice')
+            ->assertSessionMissing(NotionSettings::SESSION_CONNECTION);
+        Http::assertNothingSent();
+
+        $this->followCallback($this->state($authorize))->assertRedirect(route('github.index'));
+        $this->assertNull(NotionConnection::sole()->active_source_id);
+        $this->get('/github')->assertOk()->assertSee('Подключите репозиторий');
+        Queue::assertNothingPushed();
+    }
+
+    private function state(string $authorize = '/auth/notion'): string
+    {
+        $response = $this->get($authorize)->assertRedirect()
             ->assertHeader('Cache-Control', 'no-store, private');
         $url = $response->headers->get('Location');
         $this->assertStringStartsWith(self::API.'/oauth/authorize?', $url);

@@ -10,25 +10,44 @@
     <link rel="stylesheet" href="/portal.css">
 </head>
 <body>
-    <a class="visually-hidden-focusable p-2" href="#content">Перейти к содержанию</a>
-    <header class="masthead">
-        <div class="container d-flex align-items-center justify-content-between">
-            <a class="brand d-flex align-items-center gap-2" href="{{ route('articles.index') }}">
-                <img src="/book.svg" alt="" width="34" height="31">
+    <a class="skip-link visually-hidden-focusable" href="#content">Перейти к содержанию</a>
+    <div class="workspace">
+        <header class="sidebar">
+            <a class="brand" href="{{ route('articles.index') }}">
+                <img src="/book.svg" alt="" width="36" height="36">
                 {{ config('app.name') }}
             </a>
-            <nav class="d-flex flex-wrap align-items-center justify-content-end column-gap-2 column-gap-sm-3" aria-label="Разделы">
-                @if (\App\Services\Notion\NotionSettings::usesOAuth())
-                    <a class="py-2" href="{{ route('notion.index') }}" @if(request()->routeIs('notion.*')) aria-current="page" @endif>Notion</a>
-                    <a class="py-2" href="{{ route('github.index') }}" @if(request()->routeIs('github.*')) aria-current="page" @endif>GitHub</a>
+            <nav class="navigation" aria-label="Разделы">
+                <a href="{{ route('articles.index') }}"
+                   @if(request()->routeIs('articles.index')) aria-current="page" @elseif(request()->routeIs('articles.show')) aria-current="location" @endif>
+                    <x-icon name="catalogue" />Каталог
+                </a>
+                @if (App\Services\Notion\NotionSettings::usesOAuth())
+                    @php
+                        $githubSection = request()->routeIs('github.*')
+                            || (request()->routeIs('notion.index') && request()->query('for') === 'github');
+                    @endphp
+                    <div class="nav-group">
+                        <span class="nav-label">Источники</span>
+                        <a href="{{ route('notion.index') }}" @if(request()->routeIs('notion.*') && ! $githubSection) aria-current="page" @endif>
+                            <x-icon name="notion" />Notion
+                        </a>
+                        <a href="{{ route('github.index') }}" @if($githubSection) aria-current="page" @endif>
+                            <x-icon name="github" />GitHub
+                        </a>
+                    </div>
                 @endif
-                <a class="py-2" href="{{ route('status') }}" @if(request()->routeIs('status')) aria-current="page" @endif>Статус</a>
-                <a class="py-2" href="{{ route('api.articles.index') }}">API</a>
+                <a href="{{ route('status') }}" @if(request()->routeIs('status')) aria-current="page" @endif>
+                    <x-icon name="status" />Статус
+                </a>
             </nav>
-        </div>
-    </header>
-    <main class="container" id="content">
-        {{ $slot }}
-    </main>
+            <a class="api-link" href="{{ route('api.articles.index') }}">
+                <x-icon name="code" /> API
+            </a>
+        </header>
+        <main class="main" id="content" tabindex="-1">
+            {{ $slot }}
+        </main>
+    </div>
 </body>
 </html>

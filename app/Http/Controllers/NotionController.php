@@ -24,11 +24,12 @@ final class NotionController extends Controller
     {
         abort_unless(NotionSettings::usesOAuth(), 404);
         $connection = NotionSettings::connection($request);
+        $forGitHub = $request->query('for') === 'github';
         $sources = [];
         $notice = null;
         $latestRun = null;
 
-        if ($connection !== null && ! $connection->needs_reauthorization) {
+        if (! $forGitHub && $connection !== null && ! $connection->needs_reauthorization) {
             $latestRun = $connection->active_source_id === null ? null : SyncRun::query()
                 ->where('notion_source_id', $connection->active_source_id)->latest('started_at')->latest('id')->first();
 
@@ -41,7 +42,7 @@ final class NotionController extends Controller
             $connection->refresh()->load('activeSource');
         }
 
-        return view('notion.index', compact('connection', 'sources', 'notice', 'latestRun') + [
+        return view('notion.index', compact('connection', 'sources', 'notice', 'latestRun', 'forGitHub') + [
             'configured' => NotionSettings::oauthConfigured(),
         ]);
     }
@@ -51,7 +52,11 @@ final class NotionController extends Controller
     {
         abort_unless(NotionSettings::oauthConfigured(), 404);
         $state = Str::random(48);
-        $request->session()->put(self::STATE, ['value' => $state, 'expires_at' => now()->addMinutes(10)->timestamp]);
+        $request->session()->put(self::STATE, [
+            'value' => $state,
+            'expires_at' => now()->addMinutes(10)->timestamp,
+            'for_github' => $request->query('for') === 'github',
+        ]);
 
         return redirect()->away($oauth->authorizationUrl($state));
     }
@@ -63,20 +68,22 @@ final class NotionController extends Controller
         $expected = $request->session()->pull(self::STATE);
         $state = $request->query('state');
         $code = $request->query('code');
+        $forGitHub = $expected['for_github'] ?? false;
+        $retry = redirect()->route('notion.index', $forGitHub ? ['for' => 'github'] : []);
 
         if ($expected === null || ! is_string($state) || ! hash_equals($expected['value'], $state)
             || $expected['expires_at'] <= now()->timestamp) {
-            return $this->redirectWith('Срок входа истёк. Начните вход в Notion заново.');
+            return $retry->with('notion.notice', 'Срок входа истёк. Начните вход в Notion заново.');
         }
 
         if ($request->query->has('error') || ! is_string($code) || blank($code)) {
-            return $this->redirectWith('Разрешение на подключение Notion не получено.');
+            return $retry->with('notion.notice', 'Разрешение на подключение Notion не получено.');
         }
 
         try {
             ['connection' => $connection, 'previousSource' => $previousSource] = $oauth->authorize($code);
         } catch (NotionException $error) {
-            return $this->redirectWith($this->message($error));
+            return $retry->with('notion.notice', $this->message($error));
         }
 
         $request->session()->regenerate(true);
@@ -87,11 +94,11 @@ final class NotionController extends Controller
                 $connection = $this->activate($connection, $client->forConnection($connection)->dataSource($previousSource));
                 SyncNotion::dispatchFor($connection, full: true);
             } catch (NotionException $error) {
-                return $this->redirectWith($this->message($error));
+                return $retry->with('notion.notice', $this->message($error));
             }
         }
 
-        return redirect()->route('notion.index');
+        return redirect()->route($forGitHub ? 'github.index' : 'notion.index');
     }
 
     /** Validate the posted ID against Notion with the current account's grant. */

@@ -43,7 +43,7 @@ final class GitHubConnectionTest extends TestCase
         $other = $this->owner();
         $otherConnection = $this->connect($other, 'other/repository');
         $otherSecret = $otherConnection->webhook_secret;
-        $this->get('/github')->assertRedirect(route('notion.index'))->assertDontSee($otherSecret);
+        $this->get('/github')->assertRedirect(route('notion.index', ['for' => 'github']))->assertDontSee($otherSecret);
         $this->post('/github', ['repository' => 'example/repository'])->assertForbidden();
 
         $this->withSession([NotionSettings::SESSION_CONNECTION => $owner->id]);
@@ -74,7 +74,7 @@ final class GitHubConnectionTest extends TestCase
             ->assertDontSee('contents-token')->assertDontSee($otherSecret);
 
         $owner->update(['needs_reauthorization' => true]);
-        $this->get('/github')->assertRedirect(route('notion.index'));
+        $this->get('/github')->assertRedirect(route('notion.index', ['for' => 'github']));
         $this->post('/github', ['repository' => 'new/repository'])->assertForbidden();
         $this->assertSame('example/repository', $connection->refresh()->repository);
     }

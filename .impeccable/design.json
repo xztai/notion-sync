@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-25T21:37:40.554Z",
+  "title": "База знаний",
+  "extensions": {
+    "colorMeta": {
+      "forest": {
+        "displayName": "Контуры страниц в блоке поиска",
+        "tonalRamp": ["#315044", "#48665a", "#769080", "#8faa95", "#91aa96", "#afc8a9", "#b6cba8"]
+      }
+    },
+    "motion": [
+      {
+        "name": "link-hover",
+        "value": "160ms ease",
+        "purpose": "Изменение цвета при наведении на раздел или статью"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact",
+        "value": "37rem"
+      },
+      {
+        "name": "top-navigation",
+        "value": "50rem"
+      },
+      {
+        "name": "single-column",
+        "value": "64rem"
+      },
+      {
+        "name": "reduced-gutters",
+        "value": "72rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Основная кнопка",
+      "kind": "button",
+      "refersTo": "primary-button",
+      "description": "Сохранение настроек подключения",
+      "html": "<button class=\"preview-button\">Сохранить</button>",
+      "css": ".preview-button { font: 630 .875rem/1.5 system-ui, sans-serif; color: #fff; background: #286044; border: 1px solid #286044; border-radius: .5rem; padding: .625rem 1rem; } .preview-button:hover { background: #19452f; border-color: #19452f; } .preview-button:focus-visible { outline: 2px solid #286044; outline-offset: 3px; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Каталог и управление источниками",
+    "overview": "Поиск доступен на первом экране. Настройки источника и результат импорта видны на одной странице."
+  }
+}

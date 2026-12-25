@@ -20,7 +20,7 @@ final class GitHubConnectionController extends Controller
     {
         $owner = NotionSettings::connection($request);
         if ($owner === null || $owner->needs_reauthorization) {
-            return redirect()->route('notion.index');
+            return redirect()->route('notion.index', ['for' => 'github']);
         }
 
         $connection = $owner->githubConnection()->first();
