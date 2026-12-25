@@ -52,6 +52,22 @@ class ArticleApiTest extends TestCase
             ->assertJsonPath('data.blocks.0.text', 'Найдите парус.');
     }
 
+    public function test_partial_search_keeps_ranking_pagination_and_exact_phrase_search(): void
+    {
+        $exact = $this->publish('Берег', 'Маяк порт');
+        $prefixInTitle = $this->publish('Маяковый порт', 'В городе');
+        $prefixInBody = $this->publish('Навигация', 'Маяковый порт');
+        $this->publish('Полевой журнал', 'Маяковый маршрут');
+        $this->publish('Черновик', 'Маяк порт')->update(['published' => false]);
+
+        $query = '?q='.rawurlencode('порт мая').'&per_page=1';
+        $this->checkResults($query, [$prefixInTitle], 3, 1, 1)
+            ->assertSee('name="per_page" value="1"', false);
+        $this->checkResults($query.'&page=2', [$prefixInBody], 3, 2, 1);
+        $this->checkResults('?q='.rawurlencode('порт маяк'), [$exact, $prefixInTitle, $prefixInBody], 3);
+        $this->checkResults('?q='.rawurlencode('"порт мая"'), [], 0);
+    }
+
     public function test_a_multiline_preview_keeps_the_intro_or_extends_a_short_heading(): void
     {
         $intro = 'Проверьте проектор и подготовьте материалы перед началом занятия.';

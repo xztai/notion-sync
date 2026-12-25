@@ -3,7 +3,10 @@
         <div class="catalogue-heading-content">
             <h1>Каталог статей</h1>
             <p>Ищите по заголовкам и тексту публикаций.</p>
-            <form class="search" role="search" method="get" action="{{ route('articles.index') }}">
+            <form class="search" role="search" method="get" action="{{ route('articles.index') }}" data-live-search>
+                @isset($filters['per_page'])
+                    <input type="hidden" name="per_page" value="{{ $filters['per_page'] }}">
+                @endisset
                 <label for="q" class="visually-hidden">Поиск по названию и тексту статей</label>
                 <div class="search-field">
                     <x-icon name="search" />
@@ -13,6 +16,7 @@
                 </div>
                 <button type="submit" class="btn btn-search">Найти</button>
             </form>
+            <p class="mt-2 mb-0 visually-hidden" data-search-status role="status"></p>
         </div>
         <div class="catalogue-art" aria-hidden="true">
             <span></span><span></span><span></span>
@@ -20,11 +24,11 @@
     </header>
 
     <div class="catalogue-grid">
-        <section aria-labelledby="results-title">
+        <section aria-labelledby="results-title" data-search-results>
             <div class="section-heading">
                 <h2 id="results-title">{{ $query === '' ? 'Все статьи' : 'Результаты поиска' }}</h2>
                 @if (isset($articles))
-                    <span class="count">{{ $articles->total() }} {{ trans_choice('статья|статьи|статей', $articles->total(), [], 'ru') }}</span>
+                    <span class="count" data-search-count="{{ $articles->total() }}">{{ $articles->total() }} {{ trans_choice('статья|статьи|статей', $articles->total(), [], 'ru') }}</span>
                 @endif
             </div>
 
@@ -35,7 +39,7 @@
                 </div>
             @elseif ($articles->isNotEmpty())
                 @if ($query !== '')
-                    <a class="reset-search" href="{{ route('articles.index') }}">Сбросить поиск</a>
+                    <a class="reset-search" href="{{ route('articles.index', array_intersect_key($filters, ['per_page' => true])) }}">Сбросить поиск</a>
                 @endif
                 <ul class="catalogue list-unstyled">
                     @foreach ($articles as $article)
@@ -82,7 +86,7 @@
                         <a href="{{ $articles->url(1) }}">На первую страницу</a>
                     @elseif ($query !== '')
                         <h3>Ничего не найдено</h3>
-                        <p>Попробуйте другие слова или <a href="{{ route('articles.index') }}">откройте все статьи</a>.</p>
+                        <p>Попробуйте другие слова или <a href="{{ route('articles.index', array_intersect_key($filters, ['per_page' => true])) }}">откройте все статьи</a>.</p>
                     @else
                         <h3>В каталоге пока нет статей</h3>
                         <p>Они появятся после первой публикации.</p>
@@ -111,4 +115,5 @@
             </aside>
         @endif
     </div>
+    <script type="module" src="{{ asset('catalogue.js') }}"></script>
 </x-layout>

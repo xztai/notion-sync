@@ -50,6 +50,7 @@ final class ArticleIndexRequest extends FormRequest
 
         throw new HttpResponseException(response()->view('articles.index', [
             'query' => is_string($this->query('q')) ? $this->query('q') : '',
+            'filters' => array_intersect_key($validator->valid(), ['per_page' => true]),
             'error' => $validator->errors()->first(),
         ], 422));
     }

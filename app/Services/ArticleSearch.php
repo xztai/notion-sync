@@ -19,8 +19,7 @@ final class ArticleSearch
         $articles = $this->published()->select('id', 'title', 'source');
 
         if ($query !== '') {
-            $articles->whereRaw("search_vector @@ websearch_to_tsquery('russian', ?)", [$query])
-                ->orderByRaw("ts_rank_cd(search_vector, websearch_to_tsquery('russian', ?)) DESC", [$query]);
+            $this->match($articles, $query);
         }
 
         // Laravel multiplies the page and size before casting the SQL offset.
@@ -36,13 +35,38 @@ final class ArticleSearch
             } else {
                 // A plain snippet allows Blade to escape all text from the source.
                 $articles->selectRaw(<<<'SQL'
-                    ts_headline('russian', body_text, websearch_to_tsquery('russian', ?),
+                    ts_headline('russian', body_text, search_terms.exact || search_terms.prefix,
                         'StartSel="", StopSel="", MaxFragments=1, MaxWords=18, MinWords=5') as excerpt
-                    SQL, [$query]);
+                    SQL);
             }
         }
 
         return $articles->orderByDesc('id')->paginate($perPage, page: $page);
+    }
+
+    /** @param Builder<Article> $articles */
+    private function match(Builder $articles, string $query): void
+    {
+        $terms = DB::query()->selectRaw("websearch_to_tsquery('russian', ?) AS exact", [$query]);
+
+        // Keep websearch operators intact and avoid stemming an unfinished word.
+        if (preg_match('/\A(?:([\p{L}\p{N}]+(?:\s+[\p{L}\p{N}]+)*)\s+)?([\p{L}\p{N}]{2,})\z/u', $query, $words)
+            && ! preg_match('/\bor\b/i', $query)) {
+            $terms->selectRaw("plainto_tsquery('russian', ?) && to_tsquery('simple', ?) AS prefix", [
+                $words[1],
+                $words[2].':*',
+            ]);
+        } else {
+            $terms->selectRaw("''::tsquery AS prefix");
+        }
+
+        $articles->crossJoinSub($terms, 'search_terms')
+            ->whereRaw('search_vector @@ (search_terms.exact || search_terms.prefix)')
+            ->orderByRaw('(search_vector @@ search_terms.exact) DESC')
+            ->orderByRaw(<<<'SQL'
+                ts_rank(search_vector, CASE WHEN search_vector @@ search_terms.exact
+                    THEN search_terms.exact ELSE search_terms.prefix END) DESC
+                SQL);
     }
 
     /** Unknown and unpublished documents are indistinguishable to readers. */
