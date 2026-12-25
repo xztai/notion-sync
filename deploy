@@ -2,13 +2,16 @@
 """Deploy the local portal with Docker Compose and an optional Quick Tunnel."""
 
 import argparse
+import base64
 import fcntl
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
@@ -22,6 +25,10 @@ SOCKS5_HOST = "127.0.0.1"
 SOCKS5_PORT = 10808
 SOCKS5_ADDRESS = f"{SOCKS5_HOST}:{SOCKS5_PORT}"
 TUNNEL_URL = re.compile(rb"\|\s+(https://[a-z0-9-]+\.trycloudflare\.com)\s+\|")
+EMPTY_APP_KEY = re.compile(
+    rb"(?m)^([ \t]*(?:export[ \t]+)?APP_KEY[ \t]*=)[ \t]*(?:''|\"\")?"
+    rb"([ \t]+#[^\r\n]*)?[ \t]*(?=\r?$)"
+)
 SERVICES = ("app", "worker", "scheduler", "caddy")
 
 
@@ -30,8 +37,11 @@ def fail(message):
 
 
 class Compose:
-    def __init__(self, repo, env_file, tunnel):
+    def __init__(self, repo, env_file, tunnel, use_graftcp=False):
         self.repo = repo
+        self.env_file = env_file
+        self.tunnel = tunnel
+        self.use_graftcp = use_graftcp
         self.env = dict(os.environ, APP_ENV_FILE=str(env_file))
         self.command = [
             "docker", "compose", "--env-file", str(env_file), "-f", str(repo / "compose.yaml"),
@@ -42,6 +52,7 @@ class Compose:
                 BIND_ADDRESS="127.0.0.1",
                 DEPLOY_TUNNEL_CADDYFILE=str(ROOT / "scripts/Caddyfile.tunnel"),
                 DEPLOY_TUNNEL_HOST="pending.trycloudflare.com",
+                DEPLOY_NOTION_PROXY=f"socks5h://host.docker.internal:{SOCKS5_PORT}" if use_graftcp else "",
             )
 
     def run(self, *args, capture=False):
@@ -49,6 +60,46 @@ class Compose:
             [*self.command, *args], env=self.env, check=True,
             stdout=subprocess.PIPE if capture else None, text=True,
         ).stdout
+
+    def config(self):
+        return json.loads(self.run("config", "--format", "json", capture=True))
+
+
+def app_key(model):
+    return model["services"]["app"].get("environment", {}).get("APP_KEY")
+
+
+def ensure_app_key(compose):
+    env_file = compose.env_file
+    with env_file.open("rb") as current:
+        fcntl.flock(current, fcntl.LOCK_EX)
+        if app_key(compose.config()):
+            return
+
+        # Laravel's AES-256-CBC cipher needs 32 random bytes.
+        key = "base64:" + base64.b64encode(secrets.token_bytes(32)).decode("ascii")
+        encoded_key = key.encode("ascii")
+        original = current.read()
+        updated, replaced = EMPTY_APP_KEY.subn(rb"\g<1>" + encoded_key + rb"\g<2>", original, count=1)
+        with tempfile.TemporaryDirectory(prefix=".env.", dir=env_file.parent) as directory:
+            staged = Path(directory) / env_file.name
+            probe = Compose(compose.repo, staged, compose.tunnel, compose.use_graftcp)
+            if replaced:
+                staged.write_bytes(updated)
+            # A matching line can be part of a quoted multiline value.
+            if not replaced or app_key(probe.config()) != key:
+                newline = b"\r\n" if b"\r\n" in original else b"\n"
+                separator = newline if original and not original.endswith(b"\n") else b""
+                staged.write_bytes(original + separator + b"APP_KEY=" + encoded_key + newline)
+                if app_key(probe.config()) != key:
+                    fail("Не удалось задать APP_KEY через файл окружения.")
+
+            info = os.fstat(current.fileno())
+            with staged.open("rb") as pending:
+                os.fchown(pending.fileno(), info.st_uid, info.st_gid)
+                os.fchmod(pending.fileno(), stat.S_IMODE(info.st_mode))
+                os.fsync(pending.fileno())
+            staged.replace(env_file)
 
 
 def build_and_migrate(compose):
@@ -73,15 +124,15 @@ def await_url(process, log):
     fail("cloudflared не выдал адрес Quick Tunnel.")
 
 
-def check_public_url(process, url):
+def check_public_url(process, url, use_graftcp):
+    command = ["curl", "--silent", "--max-time", "4", "--output", "/dev/null",
+               "--write-out", "%{http_code}"]
+    if use_graftcp:
+        command += ["--proxy", f"socks5h://{SOCKS5_ADDRESS}", "--noproxy", ""]
+    command.append(url + "/up")
     deadline = time.monotonic() + 60
     while process.poll() is None and time.monotonic() < deadline:
-        check = subprocess.run(
-            ["curl", "--silent", "--max-time", "4", "--output", "/dev/null",
-             "--proxy", f"socks5h://{SOCKS5_ADDRESS}", "--noproxy", "",
-             "--write-out", "%{http_code}", url + "/up"],
-            check=False, capture_output=True, text=True,
-        )
+        check = subprocess.run(command, check=False, capture_output=True, text=True)
         if check.returncode == 0 and check.stdout == "200":
             return
         time.sleep(1)
@@ -93,7 +144,7 @@ def start_services(compose):
                 "--no-deps", *SERVICES)
 
 
-def run_tunnel(compose, port):
+def run_tunnel(compose, port, use_graftcp):
     with ExitStack() as recover, tempfile.TemporaryFile() as log:
         # Keep the new public tunnel away from the previous Caddy configuration.
         if compose.run("ps", "-q", "caddy", capture=True).strip():
@@ -107,19 +158,21 @@ def run_tunnel(compose, port):
                 fail(f"Порт 127.0.0.1:{port} занят. Проверьте HTTP_PORT и проект Compose.")
 
         # HTTP/2 keeps the tunnel transport on TCP for the SOCKS5 proxy.
+        command = ["cloudflared", "tunnel", "--protocol", "http2",
+                   "--config", "/dev/null", "--no-autoupdate", "--loglevel", "info",
+                   "--url", f"http://127.0.0.1:{port}"]
+        if use_graftcp:
+            command = ["graftcp", "--socks5", SOCKS5_ADDRESS, "--select_proxy_mode", "only_socks5",
+                       "--ignore-local", *command]
         process = subprocess.Popen(
-            ["graftcp", "--socks5", SOCKS5_ADDRESS, "--select_proxy_mode", "only_socks5",
-             "--ignore-local", "cloudflared", "tunnel", "--protocol", "http2",
-             "--config", "/dev/null", "--no-autoupdate", "--loglevel", "info",
-             "--url", f"http://127.0.0.1:{port}"],
-            stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
+            command, stdout=log, stderr=subprocess.STDOUT, start_new_session=True,
         )
         try:
             url = await_url(process, log)
             compose.env["DEPLOY_TUNNEL_HOST"] = url.removeprefix("https://")
             recover.pop_all()
             start_services(compose)
-            check_public_url(process, url)
+            check_public_url(process, url, use_graftcp)
             print(f"Портал: {url}\nNotion Redirect URI: {url}{CALLBACK}\n"
                   f"Настройки вебхука GitHub: {url}/github\n"
                   "Ctrl+C закроет туннель.", flush=True)
@@ -146,18 +199,21 @@ def deploy(compose, model, action, build):
         compose.run("stop")
         return
 
+    use_graftcp = compose.use_graftcp
     if action == "tunnel":
-        for program in ("graftcp", "cloudflared", "curl"):
+        programs = ("graftcp", "cloudflared", "curl") if use_graftcp else ("cloudflared", "curl")
+        for program in programs:
             if not shutil.which(program):
                 fail(f"Установите {program} для запуска туннеля.")
-        try:
-            with socket.create_connection((SOCKS5_HOST, SOCKS5_PORT), timeout=3):
-                pass
-        except OSError:
-            fail(f"SOCKS5-прокси недоступен на {SOCKS5_ADDRESS}.")
+        if use_graftcp:
+            try:
+                with socket.create_connection((SOCKS5_HOST, SOCKS5_PORT), timeout=3):
+                    pass
+            except OSError:
+                fail(f"SOCKS5-прокси недоступен на {SOCKS5_ADDRESS}.")
     app = model["services"]["app"]
-    if not app["environment"].get("APP_KEY"):
-        fail("Заполните APP_KEY в файле окружения перед запуском.")
+    if not app_key(model):
+        ensure_app_key(compose)
     if build:
         build_and_migrate(compose)
     else:
@@ -170,7 +226,7 @@ def deploy(compose, model, action, build):
     if action == "tunnel":
         ports = model["services"]["caddy"]["ports"]
         (port,) = (int(port["published"]) for port in ports if port["target"] == 80)
-        run_tunnel(compose, port)
+        run_tunnel(compose, port, use_graftcp)
     else:
         start_services(compose)
         compose.run("ps")
@@ -191,6 +247,11 @@ def main():
         command = commands.add_parser(action, help=description)
         if action != "stop":
             command.add_argument("--build", action="store_true", help="собрать образ и применить миграции")
+        if action == "tunnel":
+            command.add_argument(
+                "--graftcp", action="store_true",
+                help="запустить cloudflared через SOCKS5-прокси и задать прокси Notion по умолчанию",
+            )
     args = parser.parse_args()
     repo = Path(os.environ.get("DEPLOY_REPO", ROOT)).expanduser().resolve()
     env_file = Path(os.environ.get("APP_ENV_FILE", repo / ".env")).expanduser().resolve()
@@ -199,8 +260,10 @@ def main():
     if not (repo / "compose.yaml").is_file():
         fail(f"Файл compose.yaml не найден в {repo}")
 
-    compose = Compose(repo, env_file, tunnel=args.action == "tunnel")
-    model = json.loads(compose.run("config", "--format", "json", capture=True))
+    compose = Compose(
+        repo, env_file, tunnel=args.action == "tunnel", use_graftcp=getattr(args, "graftcp", False),
+    )
+    model = compose.config()
     project = model["name"]
     runtime = Path(os.environ.get("XDG_RUNTIME_DIR") or Path.home() / ".cache") / "notion-sync"
     runtime.mkdir(mode=0o700, parents=True, exist_ok=True)
